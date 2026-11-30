@@ -234,5 +234,16 @@ const imageAlt = 'Jalaj Gupta, Lead Software Development Engineer from Bengaluru
         set()
       }
     </script>
+    {
+      /* Cloudflare Web Analytics: counts visits without cookies. Only in builds, so `npm run dev` sends nothing. */
+      import.meta.env.PROD && (
+        <script
+          is:inline
+          defer
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          data-cf-beacon='{"token": "d8cbadc7740b4ebe9a9b5069f6dad27c"}'
+        />
+      )
+    }
   </body>
 </html>
