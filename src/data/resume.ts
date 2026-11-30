@@ -78,6 +78,15 @@ export const RESUME = {
       ],
     },
     {
+      name: 'devsweep',
+      href: 'https://devsweep.jalaj.fyi',
+      stack: 'Node.js, Homebrew, npm, GitHub Actions, Cloudflare Workers',
+      points: [
+        'A macOS CLI that finds the space Xcode, Android Studio, Docker and package managers leave behind, explains each item and deletes only what you pick. Freed 108 GB on my own Mac.',
+        'Ships through npm, a Homebrew tap and a curl installer, with releases published by GitHub Actions through npm trusted publishing.',
+      ],
+    },
+    {
       name: 'jalaj.fyi',
       href: 'https://jalaj.fyi',
       stack: 'Astro, Tailwind, Cloudflare Workers, D1',
@@ -93,12 +102,6 @@ export const RESUME = {
       points: [
         'Realtime chat with image upload and avatars, responsive on mobile, with animations and micro interactions.',
       ],
-    },
-    {
-      name: 'Home Sweet Home',
-      href: 'https://homesweethomee.netlify.app',
-      stack: 'React, TypeScript, Ant Design, GraphQL, Node',
-      points: ['A rental app with the frontend and backend written from scratch in TypeScript, plus Stripe payments.'],
     },
   ],
   education: [
