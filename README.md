@@ -44,7 +44,7 @@ If code blocks look unstyled after changing the Expressive Code settings in `ast
 
 ## Security headers
 
-`public/_headers` sets a Content-Security-Policy, `X-Content-Type-Options`, frame, referrer, permissions and HSTS headers on every file. The CSP allows only this site's own scripts, styles, fonts, images and `fetch` calls (plus inline scripts, which Astro and the theme switch need, and WebAssembly for search). If you add anything from another domain (analytics, an embed), add its origin to the matching directive there.
+`public/_headers` sets a Content-Security-Policy, `X-Content-Type-Options`, frame, referrer, permissions and HSTS headers on every file. The CSP allows only this site's own scripts, styles, fonts, images and `fetch` calls (plus inline scripts, which Astro and the theme switch need, WebAssembly for search, and the Cloudflare Web Analytics beacon from `static.cloudflareinsights.com`, which reports to `cloudflareinsights.com`). The beacon is only in built pages and sets no cookies. If you add anything from another domain (analytics, an embed), add its origin to the matching directive there.
 
 ## Tooling
 
