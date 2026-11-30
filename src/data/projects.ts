@@ -24,6 +24,16 @@ export const PROJECTS: Project[] = [
     featured: true,
   },
   {
+    slug: 'devsweep',
+    name: 'devsweep',
+    blurb:
+      'A macOS CLI that finds the gigabytes Xcode, Android Studio, Docker and package managers leave behind, explains each item and deletes only what you pick.',
+    year: 2026,
+    stack: ['Node.js', 'CLI', 'Homebrew', 'Cloudflare Workers'],
+    live: 'https://devsweep.jalaj.fyi',
+    featured: true,
+  },
+  {
     slug: 'homesweethome-client',
     name: 'Home Sweet Home',
     blurb:
@@ -31,7 +41,6 @@ export const PROJECTS: Project[] = [
     year: 2020,
     stack: ['React', 'TypeScript', 'GraphQL', 'Ant Design', 'Stripe'],
     live: 'https://homesweethomee.netlify.app',
-    featured: true,
   },
   {
     slug: 'max-connect',
