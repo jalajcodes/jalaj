@@ -70,7 +70,9 @@ export function isInside(path, roots) {
 }
 ```
 
-A path must be strictly inside your home folder or the Android SDK. The home folder itself does not count, and neither does a sibling such as `/Users/jalaj-old` that only shares a prefix. devsweep never runs `sudo`.
+A path must be strictly inside your home folder or one of the few folders an item names, such as the Android SDK. The home folder itself does not count, and neither does a sibling such as `/Users/jalaj-old` that only shares a prefix. devsweep never runs `sudo`.
+
+Since version 0.2, review items that devsweep removes itself go to a dated folder in the Trash instead of being deleted, so a wrong pick costs a drag back out of the Trash. Safe caches are still deleted, because nobody wants a Trash full of `DerivedData`.
 
 ## Measuring is the slow part
 
