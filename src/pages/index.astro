@@ -126,6 +126,55 @@ const [lead, ...rest] = featured
     </div>
   </section>
 
+  <section class="mt-24" data-reveal>
+    <h2 class="font-display text-4xl sm:text-5xl">
+      <Chars text="What I bring" />
+    </h2>
+    <p class="mt-3 max-w-2xl text-muted">Beyond the projects — what a team gets when I join.</p>
+    <ul class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {[
+        {
+          icon: '🏗️',
+          title: 'End-to-end ownership',
+          desc: 'I take a feature from design through backend, frontend, infrastructure and monitoring — no handoffs needed.',
+        },
+        {
+          icon: '🤖',
+          title: 'AI in production',
+          desc: 'I build agent workflows, RAG pipelines and LLM integrations that ship to real users, not just demos.',
+        },
+        {
+          icon: '☁️',
+          title: 'Cloud infrastructure',
+          desc: 'AWS, Terraform, CI/CD pipelines. I deploy and scale what I build — ECS, Lambda, D1, Workers, the lot.',
+        },
+        {
+          icon: '🔍',
+          title: 'Quality & observability',
+          desc: 'Error tracking, structured logging, alerting. I set up the systems that catch problems before users do.',
+        },
+        {
+          icon: '👥',
+          title: 'Team multiplier',
+          desc: 'Code reviews, pair programming, hiring interviews, onboarding docs. I make the people around me faster.',
+        },
+        {
+          icon: '🚀',
+          title: 'Fast, iterative shipping',
+          desc: 'Small PRs, feature flags, quick feedback loops. I ship often and course-correct from real data.',
+        },
+      ].map((item) => (
+        <li class="rounded-xl border border-line bg-soft/60 p-5">
+          <span class="text-2xl" role="img" aria-label={item.title}>
+            {item.icon}
+          </span>
+          <h3 class="mt-2 font-display text-lg">{item.title}</h3>
+          <p class="mt-1 text-sm text-muted">{item.desc}</p>
+        </li>
+      ))}
+    </ul>
+  </section>
+
   <section class="mt-24">
     <div class="mb-8 flex items-end justify-between" data-reveal>
       <h2 class="font-display text-4xl sm:text-5xl">
