@@ -78,12 +78,22 @@ import Base from '../layouts/Base.astro'
   }
   .EasyMDEContainer .editor-toolbar button {
     color: var(--color-muted) !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
   }
   .EasyMDEContainer .editor-toolbar button:hover,
   .EasyMDEContainer .editor-toolbar button.active {
     background: color-mix(in oklab, var(--color-brand) 15%, transparent);
     color: var(--color-brand) !important;
     border-color: transparent;
+  }
+  .EasyMDEContainer .editor-toolbar button svg {
+    width: 16px;
+    height: 16px;
   }
   .EasyMDEContainer .editor-toolbar i.separator {
     border-left-color: var(--color-line);
@@ -229,6 +239,8 @@ import Base from '../layouts/Base.astro'
     const ta = document.createElement('textarea')
     ta.id = 'mde-textarea'
     editorWrap.replaceChildren(ta)
+    const ico = (svg: string) =>
+      `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>`
     mde = new EasyMDE({
       element: ta,
       autofocus: true,
@@ -236,23 +248,109 @@ import Base from '../layouts/Base.astro'
       status: false,
       minHeight: '400px',
       toolbar: [
-        'bold',
-        'italic',
-        'heading',
+        {
+          name: 'bold',
+          action: EasyMDE.toggleBold,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<path d="M6 4h8a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/><path d="M6 12h9a4 4 0 0 1 4 4 4 4 0 0 1-4 4H6z"/>',
+          ),
+          title: 'Bold',
+        },
+        {
+          name: 'italic',
+          action: EasyMDE.toggleItalic,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<line x1="19" y1="4" x2="10" y2="4"/><line x1="14" y1="20" x2="5" y2="20"/><line x1="15" y1="4" x2="9" y2="20"/>',
+          ),
+          title: 'Italic',
+        },
+        {
+          name: 'heading',
+          action: EasyMDE.toggleHeadingSmaller,
+          className: 'easymde-icon',
+          innerHTML: ico('<path d="M4 12h16M4 4v16M20 4v16"/>'),
+          title: 'Heading',
+        },
         '|',
-        'quote',
-        'unordered-list',
-        'ordered-list',
+        {
+          name: 'quote',
+          action: EasyMDE.toggleBlockquote,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<path d="M3 21c3 0 7-1 7-8V5c0-1.25-.756-2.017-2-2H4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2 1 0 1 0 1 1v1c0 1-1 2-2 2s-1 .008-1 1.031V21z"/><path d="M15 21c3 0 7-1 7-8V5c0-1.25-.757-2.017-2-2h-4c-1.25 0-2 .75-2 1.972V11c0 1.25.75 2 2 2h.75c0 2.25.25 4-2.75 4v3c0 1 0 1 1 1z"/>',
+          ),
+          title: 'Quote',
+        },
+        {
+          name: 'unordered-list',
+          action: EasyMDE.toggleUnorderedList,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+          ),
+          title: 'List',
+        },
+        {
+          name: 'ordered-list',
+          action: EasyMDE.toggleOrderedList,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><text x="2" y="8" font-size="7" fill="currentColor" stroke="none">1</text><text x="2" y="14" font-size="7" fill="currentColor" stroke="none">2</text><text x="2" y="20" font-size="7" fill="currentColor" stroke="none">3</text>',
+          ),
+          title: 'Numbered list',
+        },
         '|',
-        'link',
-        'image',
-        'code',
+        {
+          name: 'link',
+          action: EasyMDE.drawLink,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+          ),
+          title: 'Link',
+        },
+        {
+          name: 'image',
+          action: EasyMDE.drawImage,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+          ),
+          title: 'Image',
+        },
+        {
+          name: 'code',
+          action: EasyMDE.toggleCodeBlock,
+          className: 'easymde-icon',
+          innerHTML: ico('<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'),
+          title: 'Code',
+        },
         '|',
-        'preview',
-        'side-by-side',
-        'fullscreen',
-        '|',
-        'guide',
+        {
+          name: 'preview',
+          action: EasyMDE.togglePreview,
+          className: 'easymde-icon',
+          innerHTML: ico('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>'),
+          title: 'Preview',
+        },
+        {
+          name: 'side-by-side',
+          action: EasyMDE.toggleSideBySide,
+          className: 'easymde-icon',
+          innerHTML: ico('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/>'),
+          title: 'Side by side',
+        },
+        {
+          name: 'fullscreen',
+          action: EasyMDE.toggleFullScreen,
+          className: 'easymde-icon',
+          innerHTML: ico(
+            '<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>',
+          ),
+          title: 'Fullscreen',
+        },
       ],
     })
   }

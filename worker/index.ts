@@ -129,6 +129,11 @@ const REPO = 'jalajcodes/jalaj'
 const BLOG_DIR = 'src/content/blog'
 const BRANCH = 'main'
 
+function decodeBase64Utf8(b64: string): string {
+  const bytes = Uint8Array.from(atob(b64.replace(/\n/g, '')), (c) => c.charCodeAt(0))
+  return new TextDecoder().decode(bytes)
+}
+
 async function ghApi(env: Env, path: string, method = 'GET', body?: unknown) {
   const res = await fetch(`https://api.github.com${path}`, {
     method,
@@ -158,7 +163,7 @@ async function posts(request: Request, env: Env, url: URL) {
       const r = await ghApi(env, `/repos/${REPO}/contents/${f.path}?ref=${BRANCH}`)
       if (!r.ok) return
       const data = (await r.json()) as { content: string }
-      const text = atob(data.content.replace(/\n/g, ''))
+      const text = decodeBase64Utf8(data.content)
       if (!text.includes('draft: true')) return
       const title = text.match(/^title:\s*['"]?(.+?)['"]?\s*$/m)?.[1] ?? f.name
       const emoji = text.match(/^emoji:\s*['"]?(.+?)['"]?\s*$/m)?.[1] ?? ''
@@ -181,10 +186,10 @@ async function posts(request: Request, env: Env, url: URL) {
       const mdx = await ghApi(env, `/repos/${REPO}/contents/${BLOG_DIR}/${slug}.mdx?ref=${BRANCH}`)
       if (!mdx.ok) return fail(404, 'Post not found')
       const data = (await mdx.json()) as { content: string; sha: string }
-      return json({ content: atob(data.content.replace(/\n/g, '')), sha: data.sha, path: `${BLOG_DIR}/${slug}.mdx` })
+      return json({ content: decodeBase64Utf8(data.content), sha: data.sha, path: `${BLOG_DIR}/${slug}.mdx` })
     }
     const data = (await res.json()) as { content: string; sha: string }
-    return json({ content: atob(data.content.replace(/\n/g, '')), sha: data.sha, path })
+    return json({ content: decodeBase64Utf8(data.content), sha: data.sha, path })
   }
 
   // PUT /api/admin/posts/:slug — update post content
