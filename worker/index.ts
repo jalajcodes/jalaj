@@ -209,7 +209,10 @@ async function posts(request: Request, env: Env, url: URL) {
     }
     const current = (await res.json()) as { sha: string }
 
-    const encoded = btoa(unescape(encodeURIComponent(body.content as string)))
+    const bytes = new TextEncoder().encode(body.content as string)
+    let binary = ''
+    for (const b of bytes) binary += String.fromCharCode(b)
+    const encoded = btoa(binary)
     const commitRes = await ghApi(env, `/repos/${REPO}/contents/${filePath}`, 'PUT', {
       message: `Edit ${slug} from admin`,
       content: encoded,
