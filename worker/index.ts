@@ -192,40 +192,6 @@ async function posts(request: Request, env: Env, url: URL) {
     return json({ content: decodeBase64Utf8(data.content), sha: data.sha, path })
   }
 
-  // PUT /api/admin/posts/:slug — update post content
-  const putMatch = url.pathname.match(/^\/api\/admin\/posts\/([^/]+)$/)
-  if (putMatch && request.method === 'PUT') {
-    const slug = decodeURIComponent(putMatch[1])
-    const body = await readBody(request, 100_000)
-    if (!body || typeof body.content !== 'string') return fail(400, 'Missing content')
-
-    // First get current file to find its sha and actual path
-    let filePath = `${BLOG_DIR}/${slug}.md`
-    let res = await ghApi(env, `/repos/${REPO}/contents/${filePath}?ref=${BRANCH}`)
-    if (!res.ok) {
-      filePath = `${BLOG_DIR}/${slug}.mdx`
-      res = await ghApi(env, `/repos/${REPO}/contents/${filePath}?ref=${BRANCH}`)
-      if (!res.ok) return fail(404, 'Post not found')
-    }
-    const current = (await res.json()) as { sha: string }
-
-    const bytes = new TextEncoder().encode(body.content as string)
-    let binary = ''
-    for (const b of bytes) binary += String.fromCharCode(b)
-    const encoded = btoa(binary)
-    const commitRes = await ghApi(env, `/repos/${REPO}/contents/${filePath}`, 'PUT', {
-      message: `Edit ${slug} from admin`,
-      content: encoded,
-      sha: current.sha,
-      branch: BRANCH,
-    })
-    if (!commitRes.ok) {
-      const err = await commitRes.text()
-      console.error('GitHub commit failed:', err)
-      return fail(502, 'Could not save to GitHub')
-    }
-    return json({ ok: true })
-  }
 
   return fail(404, 'Not found')
 }
