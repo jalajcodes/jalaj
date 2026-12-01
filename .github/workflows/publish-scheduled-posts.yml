@@ -1,0 +1,65 @@
+name: Publish scheduled posts
+
+on:
+  schedule:
+    # Runs every day at 06:00 UTC (11:30 AM IST)
+    - cron: '0 6 * * *'
+  workflow_dispatch: {} # manual trigger
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Random jitter (0–45 min)
+        run: |
+          jitter=$((RANDOM % 2700))
+          echo "Sleeping ${jitter}s before publishing"
+          sleep "$jitter"
+
+      - uses: actions/checkout@v4
+
+      - name: Publish posts whose date has arrived
+        run: |
+          today=$(date -u +%Y-%m-%d)
+          echo "Today is $today"
+          published=0
+
+          for file in src/content/blog/*.md src/content/blog/*.mdx; do
+            [ -f "$file" ] || continue
+
+            # Skip files without draft: true
+            grep -q '^draft: true' "$file" || continue
+
+            # Extract the date from frontmatter
+            post_date=$(grep -m1 '^date:' "$file" | sed 's/date: *//' | tr -d "'" | tr -d '"' | xargs)
+
+            if [ -z "$post_date" ]; then
+              echo "⏭️  $file — no date found, skipping"
+              continue
+            fi
+
+            # Publish if the post date is today or in the past
+            if [ "$post_date" \<= "$today" ]; then
+              echo "📰 Publishing $file (date: $post_date)"
+              sed -i '/^draft: true$/d' "$file"
+              published=$((published + 1))
+            else
+              echo "⏳ $file scheduled for $post_date — not yet"
+            fi
+          done
+
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          echo "Published $published post(s)"
+        id: check
+
+      - name: Commit and push
+        if: steps.check.outputs.published != '0'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publish scheduled blog posts for $(date -u +%Y-%m-%d)"
+          git push
