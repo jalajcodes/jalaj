@@ -1,99 +1,328 @@
 ---
 import Base from '../layouts/Base.astro'
-import { getCollection } from 'astro:content'
-
-const allPosts = await getCollection('blog')
-const drafts = allPosts.filter((p) => p.data.draft).sort((a, b) => a.data.date.getTime() - b.data.date.getTime())
 ---
 
 <Base title="Admin" description="Private." noindex>
-  <h1 class="font-display text-4xl">Scheduled posts</h1>
-  {drafts.length === 0 ? (
-    <p class="mt-4 font-mono text-sm text-muted">No drafts. All posts are live.</p>
-  ) : (
-    <div data-drafts-list class="mt-4 max-w-2xl divide-y divide-line border-y border-line font-mono text-sm">
-      {drafts.map((post) => (
-        <div data-draft={`/blog/${post.id}`} class="flex items-center justify-between gap-3 px-1 py-3">
-          <div class="min-w-0">
-            <span class="text-muted">
-              {post.data.date.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
-            </span>
-            <span class="ml-2">{post.data.emoji}</span>
-            <a href={`/blog/${post.id}`} class="sweep ml-1 text-brand">
-              {post.data.title}
-            </a>
-          </div>
-          <span class="shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-muted">draft</span>
-        </div>
-      ))}
+  <div id="auth-gate">
+    <h1 class="font-display text-4xl">Admin</h1>
+    <p class="mt-4 max-w-xl font-mono text-sm text-muted">
+      Enter the admin token to manage drafts and leaderboard scores.
+    </p>
+    <form id="login" class="mt-6 flex max-w-xl gap-3 font-mono text-sm">
+      <input
+        id="token"
+        type="password"
+        autocomplete="off"
+        placeholder="Admin token"
+        aria-label="Admin token"
+        class="min-w-0 flex-1 rounded-lg border border-line bg-bg-soft px-3 py-2"
+      />
+      <button type="submit" class="cursor-pointer rounded-lg bg-brand px-4 py-2 font-medium text-brand-ink">
+        Load
+      </button>
+    </form>
+    <p id="auth-msg" class="mt-3 min-h-[1.5rem] font-mono text-sm text-hot" role="alert"></p>
+  </div>
+
+  <div id="admin-content" class="hidden">
+    <h1 class="font-display text-4xl">Scheduled posts</h1>
+    <div id="drafts-area" class="mt-4">
+      <p class="font-mono text-sm text-muted">Loading drafts…</p>
     </div>
-  )}
-  <p id="drafts-note" class="mt-3 font-mono text-xs text-muted">
-    Drafts auto-publish at ~11:30 AM IST on their date. Preview them locally with <code>npm run dev</code>.
-  </p>
 
-  <script>
-    // Hide posts that are already live (their page returns 200) even before a redeploy.
-    document.querySelectorAll<HTMLDivElement>('[data-draft]').forEach(async (row) => {
-      const href = row.getAttribute('data-draft')!
-      try {
-        const r = await fetch(href, { method: 'HEAD' })
-        if (r.ok) {
-          row.remove()
-          // If no drafts remain, replace the list with the "all live" message
-          const remaining = document.querySelectorAll('[data-draft]')
-          if (remaining.length === 0) {
-            document.querySelector('[data-drafts-list]')?.remove()
-            const note = document.getElementById('drafts-note')
-            if (note) note.textContent = 'No drafts. All posts are live.'
-          }
-        }
-      } catch {}
-    })
-  </script>
+    <div id="editor-area" class="mt-6 hidden max-w-4xl">
+      <div class="flex items-center justify-between">
+        <h2 id="editor-title" class="font-display text-2xl"></h2>
+        <button id="editor-close" type="button" class="cursor-pointer font-mono text-sm text-muted hover:text-fg">
+          ← Back
+        </button>
+      </div>
+      <div id="editor-wrap" class="mt-4"></div>
+      <div class="mt-3 flex items-center gap-3">
+        <button
+          id="editor-save"
+          type="button"
+          class="cursor-pointer rounded-lg bg-brand px-5 py-2 font-mono text-sm font-medium text-brand-ink"
+        >
+          Save & commit
+        </button>
+        <span id="editor-status" class="font-mono text-xs text-muted"></span>
+      </div>
+    </div>
 
-  <h2 class="mt-16 font-display text-4xl">Leaderboard admin</h2>
-  <p class="mt-4 max-w-xl font-mono text-sm text-muted">
-    Private. Enter the admin token to list recent scores and delete one. The token stays in this tab only.
-  </p>
-  <form id="login" class="mt-6 flex max-w-xl gap-3 font-mono text-sm">
-    <input
-      id="token"
-      type="password"
-      autocomplete="off"
-      placeholder="Admin token"
-      aria-label="Admin token"
-      class="min-w-0 flex-1 rounded-lg border border-line bg-bg-soft px-3 py-2"
-    />
-    <button type="submit" class="cursor-pointer rounded-lg bg-brand px-4 py-2 font-medium text-brand-ink">
-      Load
-    </button>
-  </form>
-  <p id="msg" class="mt-3 min-h-[1.5rem] font-mono text-sm text-hot" role="alert"></p>
-  <ul id="rows" class="mt-4 max-w-2xl divide-y divide-line border-y border-line font-mono text-sm empty:hidden"></ul>
+    <h2 class="mt-16 font-display text-4xl">Leaderboard admin</h2>
+    <p id="scores-msg" class="mt-3 min-h-[1.5rem] font-mono text-sm text-hot" role="alert"></p>
+    <ul id="rows" class="mt-4 max-w-2xl divide-y divide-line border-y border-line font-mono text-sm empty:hidden"></ul>
+  </div>
 </Base>
 
-<script>
-  const input = document.getElementById('token') as HTMLInputElement
-  const msg = document.getElementById('msg')!
-  const rows = document.getElementById('rows')!
-  const auth = () => ({ authorization: `Bearer ${input.value.trim()}` })
+<style is:global>
+  .EasyMDEContainer .CodeMirror {
+    background: var(--color-bg-soft);
+    color: var(--color-fg);
+    border-color: var(--color-line);
+    font-family: var(--font-jetbrains), monospace;
+    font-size: 0.875rem;
+    border-radius: 0 0 0.5rem 0.5rem;
+  }
+  .EasyMDEContainer .CodeMirror-cursor {
+    border-left-color: var(--color-fg);
+  }
+  .EasyMDEContainer .CodeMirror-selected {
+    background: color-mix(in oklab, var(--color-brand) 30%, transparent);
+  }
+  .EasyMDEContainer .editor-toolbar {
+    background: var(--color-bg-soft);
+    border-color: var(--color-line);
+    border-radius: 0.5rem 0.5rem 0 0;
+  }
+  .EasyMDEContainer .editor-toolbar button {
+    color: var(--color-muted) !important;
+  }
+  .EasyMDEContainer .editor-toolbar button:hover,
+  .EasyMDEContainer .editor-toolbar button.active {
+    background: color-mix(in oklab, var(--color-brand) 15%, transparent);
+    color: var(--color-brand) !important;
+    border-color: transparent;
+  }
+  .EasyMDEContainer .editor-toolbar i.separator {
+    border-left-color: var(--color-line);
+    border-right-color: var(--color-line);
+  }
+  .EasyMDEContainer .editor-preview {
+    background: var(--color-bg-soft);
+    color: var(--color-fg);
+    font-family: var(--font-inter), sans-serif;
+    font-size: 0.875rem;
+  }
+  .EasyMDEContainer .editor-preview pre {
+    background: var(--color-bg);
+    border-radius: 0.5rem;
+    padding: 1rem;
+  }
+  .EasyMDEContainer .cm-header {
+    color: var(--color-brand);
+  }
+  .EasyMDEContainer .cm-link,
+  .EasyMDEContainer .cm-url {
+    color: var(--color-brand);
+  }
+  .EasyMDEContainer .cm-comment {
+    color: var(--color-muted);
+  }
+  .EasyMDEContainer .editor-preview-side {
+    background: var(--color-bg-soft);
+    color: var(--color-fg);
+    border-color: var(--color-line);
+  }
+</style>
 
-  const load = async () => {
-    msg.textContent = ''
-    rows.replaceChildren()
+<script>
+  import EasyMDE from 'easymde'
+  import 'easymde/dist/easymde.min.css'
+
+  const tokenInput = document.getElementById('token') as HTMLInputElement
+  const authGate = document.getElementById('auth-gate')!
+  const authMsg = document.getElementById('auth-msg')!
+  const adminContent = document.getElementById('admin-content')!
+  const draftsArea = document.getElementById('drafts-area')!
+  const editorArea = document.getElementById('editor-area')!
+  const editorTitle = document.getElementById('editor-title')!
+  const editorWrap = document.getElementById('editor-wrap')!
+  const editorSave = document.getElementById('editor-save')!
+  const editorStatus = document.getElementById('editor-status')!
+  const editorClose = document.getElementById('editor-close')!
+  const scoresMsg = document.getElementById('scores-msg')!
+  const rows = document.getElementById('rows')!
+
+  let token = ''
+  let mde: EasyMDE | null = null
+  const auth = () => ({ authorization: `Bearer ${token}` })
+
+  // --- Auth ---
+  async function authenticate() {
+    authMsg.textContent = ''
+    token = tokenInput.value.trim()
     const r = await fetch('/api/admin/scores', { headers: auth() })
     if (!r.ok) {
-      msg.textContent =
+      authMsg.textContent =
         r.status === 401 ? 'Wrong token.' : r.status === 503 ? 'Admin is not set up yet.' : 'Could not load.'
+      token = ''
       return
     }
     try {
-      sessionStorage.setItem('jj-admin', input.value.trim())
+      sessionStorage.setItem('jj-admin', token)
     } catch {}
-    const { scores } = (await r.json()) as { scores: { id: number; name: string; score: number; at: number }[] }
-    if (!scores.length) msg.textContent = 'No scores yet.'
-    for (const s of scores) {
+    authGate.classList.add('hidden')
+    adminContent.classList.remove('hidden')
+    void loadDrafts()
+    void loadScores(await r.json())
+  }
+
+  document.getElementById('login')!.addEventListener('submit', (e) => {
+    e.preventDefault()
+    void authenticate()
+  })
+  try {
+    const saved = sessionStorage.getItem('jj-admin')
+    if (saved) {
+      tokenInput.value = saved
+      void authenticate()
+    }
+  } catch {}
+
+  // --- Drafts ---
+  interface DraftPost {
+    slug: string
+    title: string
+    emoji: string
+    date: string
+  }
+  let currentSlug = ''
+
+  async function loadDrafts() {
+    draftsArea.innerHTML = '<p class="font-mono text-sm text-muted">Loading drafts…</p>'
+    const r = await fetch('/api/admin/posts', { headers: auth() })
+    if (!r.ok) {
+      draftsArea.innerHTML = '<p class="font-mono text-sm text-hot">Could not load drafts. Is GITHUB_TOKEN set?</p>'
+      return
+    }
+    const { posts } = (await r.json()) as { posts: DraftPost[] }
+    if (!posts.length) {
+      draftsArea.innerHTML = '<p class="font-mono text-sm text-muted">No drafts. All posts are live.</p>'
+      return
+    }
+    const list = document.createElement('div')
+    list.className = 'max-w-2xl divide-y divide-line border-y border-line font-mono text-sm'
+    for (const post of posts) {
+      const row = document.createElement('div')
+      row.className = 'flex items-center justify-between gap-3 px-1 py-3'
+      const left = document.createElement('div')
+      left.className = 'min-w-0'
+      const date = new Date(post.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })
+      left.innerHTML = `<span class="text-muted">${date}</span> <span class="ml-2">${post.emoji}</span>`
+      const link = document.createElement('button')
+      link.type = 'button'
+      link.className = 'sweep ml-1 text-brand cursor-pointer'
+      link.textContent = post.title
+      link.addEventListener('click', () => openEditor(post.slug, post.title))
+      left.appendChild(link)
+      const badge = document.createElement('span')
+      badge.className = 'shrink-0 rounded-full border border-line px-2 py-0.5 text-xs text-muted'
+      badge.textContent = 'draft'
+      row.append(left, badge)
+      list.appendChild(row)
+    }
+    draftsArea.replaceChildren(list)
+    const note = document.createElement('p')
+    note.className = 'mt-3 font-mono text-xs text-muted'
+    note.textContent = 'Drafts auto-publish at ~11:30 AM IST on their date. Click a title to edit.'
+    draftsArea.appendChild(note)
+  }
+
+  // --- Editor ---
+  function initEditor() {
+    if (mde) {
+      mde.toTextArea()
+      mde = null
+    }
+    const ta = document.createElement('textarea')
+    ta.id = 'mde-textarea'
+    editorWrap.replaceChildren(ta)
+    mde = new EasyMDE({
+      element: ta,
+      autofocus: true,
+      spellChecker: false,
+      status: false,
+      minHeight: '400px',
+      toolbar: [
+        'bold',
+        'italic',
+        'heading',
+        '|',
+        'quote',
+        'unordered-list',
+        'ordered-list',
+        '|',
+        'link',
+        'image',
+        'code',
+        '|',
+        'preview',
+        'side-by-side',
+        'fullscreen',
+        '|',
+        'guide',
+      ],
+    })
+  }
+
+  async function openEditor(slug: string, title: string) {
+    currentSlug = slug
+    editorTitle.textContent = title
+    editorStatus.textContent = ''
+    editorArea.classList.remove('hidden')
+    draftsArea.classList.add('hidden')
+    initEditor()
+    mde!.value('Loading…')
+    const r = await fetch(`/api/admin/posts/${encodeURIComponent(slug)}`, { headers: auth() })
+    if (!r.ok) {
+      mde!.value('Could not load post.')
+      return
+    }
+    const { content: md } = (await r.json()) as { content: string }
+    mde!.value(md)
+  }
+
+  editorClose.addEventListener('click', () => {
+    if (mde) {
+      mde.toTextArea()
+      mde = null
+    }
+    editorArea.classList.add('hidden')
+    draftsArea.classList.remove('hidden')
+    currentSlug = ''
+  })
+
+  editorSave.addEventListener('click', async () => {
+    if (!currentSlug || !mde) return
+    editorSave.setAttribute('disabled', '')
+    editorStatus.textContent = 'Saving…'
+    try {
+      const r = await fetch(`/api/admin/posts/${encodeURIComponent(currentSlug)}`, {
+        method: 'PUT',
+        headers: { ...auth(), 'content-type': 'application/json' },
+        body: JSON.stringify({ content: mde.value() }),
+      })
+      if (r.ok) {
+        editorStatus.textContent = 'Saved and committed.'
+        setTimeout(() => {
+          editorStatus.textContent = ''
+        }, 3000)
+      } else {
+        const { error } = (await r.json()) as { error: string }
+        editorStatus.textContent = error || 'Save failed.'
+      }
+    } catch {
+      editorStatus.textContent = 'Network error.'
+    } finally {
+      editorSave.removeAttribute('disabled')
+    }
+  })
+
+  // --- Scores ---
+  async function loadScores(data?: { scores: { id: number; name: string; score: number; at: number }[] }) {
+    if (!data) {
+      const r = await fetch('/api/admin/scores', { headers: auth() })
+      if (!r.ok) return
+      data = await r.json()
+    }
+    rows.replaceChildren()
+    if (!data!.scores.length) {
+      scoresMsg.textContent = 'No scores yet.'
+      return
+    }
+    for (const s of data!.scores) {
       const li = document.createElement('li')
       li.className = 'flex items-center justify-between gap-3 px-1 py-2'
       const text = document.createElement('span')
@@ -107,22 +336,10 @@ const drafts = allPosts.filter((p) => p.data.draft).sort((a, b) => a.data.date.g
         if (!confirm(`Delete ${s.name}'s score of ${s.score}?`)) return
         const d = await fetch(`/api/admin/scores/${s.id}`, { method: 'DELETE', headers: auth() })
         if (d.ok) li.remove()
-        else msg.textContent = 'Could not delete.'
+        else scoresMsg.textContent = 'Could not delete.'
       })
       li.append(text, del)
       rows.append(li)
     }
   }
-
-  document.getElementById('login')!.addEventListener('submit', (e) => {
-    e.preventDefault()
-    void load()
-  })
-  try {
-    const saved = sessionStorage.getItem('jj-admin')
-    if (saved) {
-      input.value = saved
-      void load()
-    }
-  } catch {}
 </script>
