@@ -22,6 +22,7 @@ interface D1Database {
 interface Env {
   DB: D1Database
   ADMIN_TOKEN?: string // set with `wrangler secret put ADMIN_TOKEN`; the admin routes are off without it
+  GITHUB_TOKEN?: string // fine-grained PAT with Contents read/write on jalajcodes/jalaj
 }
 
 const MIN_SCORE = 51 // a score has to be more than 50 to go on the board
@@ -105,9 +106,9 @@ const topScores = async (db: D1Database, since = 0) =>
       .all<ScoreRow>()
   ).results
 
-async function readBody(request: Request) {
+async function readBody(request: Request, maxLen = 1024) {
   const text = await request.text()
-  if (text.length > 1024) return null
+  if (text.length > maxLen) return null
   try {
     return JSON.parse(text) as Record<string, unknown>
   } catch {
@@ -124,11 +125,112 @@ const sameSecret = async (a: string, b: string) => {
   return diff === 0
 }
 
+const REPO = 'jalajcodes/jalaj'
+const BLOG_DIR = 'src/content/blog'
+const BRANCH = 'main'
+
+async function ghApi(env: Env, path: string, method = 'GET', body?: unknown) {
+  const res = await fetch(`https://api.github.com${path}`, {
+    method,
+    headers: {
+      authorization: `token ${env.GITHUB_TOKEN}`,
+      accept: 'application/vnd.github+json',
+      'user-agent': 'jalaj-fyi-admin',
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  return res
+}
+
+async function posts(request: Request, env: Env, url: URL) {
+  if (!env.GITHUB_TOKEN) return fail(503, 'GITHUB_TOKEN is not set')
+
+  // GET /api/admin/posts — list draft posts
+  if (url.pathname === '/api/admin/posts' && request.method === 'GET') {
+    const res = await ghApi(env, `/repos/${REPO}/contents/${BLOG_DIR}?ref=${BRANCH}`)
+    if (!res.ok) return fail(502, 'Could not list posts from GitHub')
+    const files = (await res.json()) as { name: string; path: string }[]
+    const mdFiles = files.filter((f) => f.name.endsWith('.md') || f.name.endsWith('.mdx'))
+
+    const drafts: { slug: string; title: string; emoji: string; date: string }[] = []
+    const batch = mdFiles.map(async (f) => {
+      const r = await ghApi(env, `/repos/${REPO}/contents/${f.path}?ref=${BRANCH}`)
+      if (!r.ok) return
+      const data = (await r.json()) as { content: string }
+      const text = atob(data.content.replace(/\n/g, ''))
+      if (!text.includes('draft: true')) return
+      const title = text.match(/^title:\s*['"]?(.+?)['"]?\s*$/m)?.[1] ?? f.name
+      const emoji = text.match(/^emoji:\s*['"]?(.+?)['"]?\s*$/m)?.[1] ?? ''
+      const date = text.match(/^date:\s*['"]?(.+?)['"]?\s*$/m)?.[1] ?? ''
+      const slug = f.name.replace(/\.(mdx?|md)$/, '')
+      drafts.push({ slug, title, emoji, date })
+    })
+    await Promise.all(batch)
+    drafts.sort((a, b) => a.date.localeCompare(b.date))
+    return json({ posts: drafts })
+  }
+
+  // GET /api/admin/posts/:slug — read post content
+  const getMatch = url.pathname.match(/^\/api\/admin\/posts\/([^/]+)$/)
+  if (getMatch && request.method === 'GET') {
+    const slug = decodeURIComponent(getMatch[1])
+    const path = `${BLOG_DIR}/${slug}.md`
+    const res = await ghApi(env, `/repos/${REPO}/contents/${path}?ref=${BRANCH}`)
+    if (!res.ok) {
+      const mdx = await ghApi(env, `/repos/${REPO}/contents/${BLOG_DIR}/${slug}.mdx?ref=${BRANCH}`)
+      if (!mdx.ok) return fail(404, 'Post not found')
+      const data = (await mdx.json()) as { content: string; sha: string }
+      return json({ content: atob(data.content.replace(/\n/g, '')), sha: data.sha, path: `${BLOG_DIR}/${slug}.mdx` })
+    }
+    const data = (await res.json()) as { content: string; sha: string }
+    return json({ content: atob(data.content.replace(/\n/g, '')), sha: data.sha, path })
+  }
+
+  // PUT /api/admin/posts/:slug — update post content
+  const putMatch = url.pathname.match(/^\/api\/admin\/posts\/([^/]+)$/)
+  if (putMatch && request.method === 'PUT') {
+    const slug = decodeURIComponent(putMatch[1])
+    const body = await readBody(request, 100_000)
+    if (!body || typeof body.content !== 'string') return fail(400, 'Missing content')
+
+    // First get current file to find its sha and actual path
+    let filePath = `${BLOG_DIR}/${slug}.md`
+    let res = await ghApi(env, `/repos/${REPO}/contents/${filePath}?ref=${BRANCH}`)
+    if (!res.ok) {
+      filePath = `${BLOG_DIR}/${slug}.mdx`
+      res = await ghApi(env, `/repos/${REPO}/contents/${filePath}?ref=${BRANCH}`)
+      if (!res.ok) return fail(404, 'Post not found')
+    }
+    const current = (await res.json()) as { sha: string }
+
+    const encoded = btoa(unescape(encodeURIComponent(body.content as string)))
+    const commitRes = await ghApi(env, `/repos/${REPO}/contents/${filePath}`, 'PUT', {
+      message: `Edit ${slug} from admin`,
+      content: encoded,
+      sha: current.sha,
+      branch: BRANCH,
+    })
+    if (!commitRes.ok) {
+      const err = await commitRes.text()
+      console.error('GitHub commit failed:', err)
+      return fail(502, 'Could not save to GitHub')
+    }
+    return json({ ok: true })
+  }
+
+  return fail(404, 'Not found')
+}
+
 // /api/admin/*: list recent scores and delete one. Needs `Authorization: Bearer <ADMIN_TOKEN>`.
 async function admin(request: Request, env: Env, url: URL) {
   if (!env.ADMIN_TOKEN) return fail(503, 'Admin is not set up')
   const given = (request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
   if (!given || !(await sameSecret(given, env.ADMIN_TOKEN))) return fail(401, 'Unauthorized')
+
+  // Posts routes share the same auth
+  if (url.pathname.startsWith('/api/admin/posts')) return posts(request, env, url)
+
   await init(env.DB)
   if (url.pathname === '/api/admin/scores' && request.method === 'GET') {
     const rows = await env.DB.prepare(
