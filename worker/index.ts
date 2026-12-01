@@ -192,7 +192,6 @@ async function posts(request: Request, env: Env, url: URL) {
     return json({ content: decodeBase64Utf8(data.content), sha: data.sha, path })
   }
 
-
   return fail(404, 'Not found')
 }
 
