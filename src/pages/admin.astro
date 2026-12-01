@@ -37,12 +37,7 @@ import Base from '../layouts/Base.astro'
           ← Back
         </button>
       </div>
-      <textarea
-        id="editor"
-        class="mt-4 w-full rounded-lg border border-line bg-bg-soft px-4 py-3 font-mono text-sm leading-relaxed"
-        rows="28"
-        spellcheck="false"
-      ></textarea>
+      <div id="editor-wrap" class="mt-4"></div>
       <div class="mt-3 flex items-center gap-3">
         <button
           id="editor-save"
@@ -61,15 +56,79 @@ import Base from '../layouts/Base.astro'
   </div>
 </Base>
 
+<style is:global>
+  .EasyMDEContainer .CodeMirror {
+    background: var(--color-bg-soft);
+    color: var(--color-fg);
+    border-color: var(--color-line);
+    font-family: var(--font-jetbrains), monospace;
+    font-size: 0.875rem;
+    border-radius: 0 0 0.5rem 0.5rem;
+  }
+  .EasyMDEContainer .CodeMirror-cursor {
+    border-left-color: var(--color-fg);
+  }
+  .EasyMDEContainer .CodeMirror-selected {
+    background: color-mix(in oklab, var(--color-brand) 30%, transparent);
+  }
+  .EasyMDEContainer .editor-toolbar {
+    background: var(--color-bg-soft);
+    border-color: var(--color-line);
+    border-radius: 0.5rem 0.5rem 0 0;
+  }
+  .EasyMDEContainer .editor-toolbar button {
+    color: var(--color-muted) !important;
+  }
+  .EasyMDEContainer .editor-toolbar button:hover,
+  .EasyMDEContainer .editor-toolbar button.active {
+    background: color-mix(in oklab, var(--color-brand) 15%, transparent);
+    color: var(--color-brand) !important;
+    border-color: transparent;
+  }
+  .EasyMDEContainer .editor-toolbar i.separator {
+    border-left-color: var(--color-line);
+    border-right-color: var(--color-line);
+  }
+  .EasyMDEContainer .editor-preview {
+    background: var(--color-bg-soft);
+    color: var(--color-fg);
+    font-family: var(--font-inter), sans-serif;
+    font-size: 0.875rem;
+  }
+  .EasyMDEContainer .editor-preview pre {
+    background: var(--color-bg);
+    border-radius: 0.5rem;
+    padding: 1rem;
+  }
+  .EasyMDEContainer .cm-header {
+    color: var(--color-brand);
+  }
+  .EasyMDEContainer .cm-link,
+  .EasyMDEContainer .cm-url {
+    color: var(--color-brand);
+  }
+  .EasyMDEContainer .cm-comment {
+    color: var(--color-muted);
+  }
+  .EasyMDEContainer .editor-preview-side {
+    background: var(--color-bg-soft);
+    color: var(--color-fg);
+    border-color: var(--color-line);
+  }
+</style>
+
 <script>
+  import EasyMDE from 'easymde'
+  import 'easymde/dist/easymde.min.css'
+
   const tokenInput = document.getElementById('token') as HTMLInputElement
   const authGate = document.getElementById('auth-gate')!
   const authMsg = document.getElementById('auth-msg')!
-  const content = document.getElementById('admin-content')!
+  const adminContent = document.getElementById('admin-content')!
   const draftsArea = document.getElementById('drafts-area')!
   const editorArea = document.getElementById('editor-area')!
   const editorTitle = document.getElementById('editor-title')!
-  const editorEl = document.getElementById('editor') as HTMLTextAreaElement
+  const editorWrap = document.getElementById('editor-wrap')!
   const editorSave = document.getElementById('editor-save')!
   const editorStatus = document.getElementById('editor-status')!
   const editorClose = document.getElementById('editor-close')!
@@ -77,6 +136,7 @@ import Base from '../layouts/Base.astro'
   const rows = document.getElementById('rows')!
 
   let token = ''
+  let mde: EasyMDE | null = null
   const auth = () => ({ authorization: `Bearer ${token}` })
 
   // --- Auth ---
@@ -94,7 +154,7 @@ import Base from '../layouts/Base.astro'
       sessionStorage.setItem('jj-admin', token)
     } catch {}
     authGate.classList.add('hidden')
-    content.classList.remove('hidden')
+    adminContent.classList.remove('hidden')
     void loadDrafts()
     void loadScores(await r.json())
   }
@@ -161,37 +221,78 @@ import Base from '../layouts/Base.astro'
   }
 
   // --- Editor ---
+  function initEditor() {
+    if (mde) {
+      mde.toTextArea()
+      mde = null
+    }
+    const ta = document.createElement('textarea')
+    ta.id = 'mde-textarea'
+    editorWrap.replaceChildren(ta)
+    mde = new EasyMDE({
+      element: ta,
+      autofocus: true,
+      spellChecker: false,
+      status: false,
+      minHeight: '400px',
+      toolbar: [
+        'bold',
+        'italic',
+        'heading',
+        '|',
+        'quote',
+        'unordered-list',
+        'ordered-list',
+        '|',
+        'link',
+        'image',
+        'code',
+        '|',
+        'preview',
+        'side-by-side',
+        'fullscreen',
+        '|',
+        'guide',
+      ],
+    })
+  }
+
   async function openEditor(slug: string, title: string) {
     currentSlug = slug
     editorTitle.textContent = title
-    editorEl.value = 'Loading…'
     editorStatus.textContent = ''
     editorArea.classList.remove('hidden')
     draftsArea.classList.add('hidden')
+    initEditor()
+    mde!.value('Loading…')
     const r = await fetch(`/api/admin/posts/${encodeURIComponent(slug)}`, { headers: auth() })
     if (!r.ok) {
-      editorEl.value = 'Could not load post.'
+      mde!.value('Could not load post.')
       return
     }
     const { content: md } = (await r.json()) as { content: string }
-    editorEl.value = md
+    mde!.value(md)
   }
 
   editorClose.addEventListener('click', () => {
+    if (mde) {
+      mde.toTextArea()
+      mde = null
+    }
     editorArea.classList.add('hidden')
     draftsArea.classList.remove('hidden')
     currentSlug = ''
   })
 
   editorSave.addEventListener('click', async () => {
-    if (!currentSlug) return
+    if (!currentSlug || !mde) return
     editorSave.setAttribute('disabled', '')
     editorStatus.textContent = 'Saving…'
     try {
       const r = await fetch(`/api/admin/posts/${encodeURIComponent(currentSlug)}`, {
         method: 'PUT',
         headers: { ...auth(), 'content-type': 'application/json' },
-        body: JSON.stringify({ content: editorEl.value }),
+        body: JSON.stringify({ content: mde.value() }),
       })
       if (r.ok) {
         editorStatus.textContent = 'Saved and committed.'
