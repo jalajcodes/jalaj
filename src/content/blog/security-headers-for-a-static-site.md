@@ -4,7 +4,6 @@ emoji: '🔒'
 description: 'CSP, HSTS, frame options and a permissions policy on a portfolio site — practical setup on Cloudflare, and why it matters even when you have nothing to protect.'
 date: 2026-12-12
 tags: [security, cloudflare, web]
-draft: true
 ---
 
 This site has no login, no user data, no payment form. It is a portfolio with some blog posts and a game. I added a full set of security headers anyway. Here is the setup and why I think it is worth it.

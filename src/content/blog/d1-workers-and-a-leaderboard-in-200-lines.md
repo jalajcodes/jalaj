@@ -4,7 +4,6 @@ emoji: '🏆'
 description: 'How the Shoot the Page leaderboard works — Cloudflare D1 for storage, a Worker for the API, rate limiting in one SQL statement, and a simple admin panel.'
 date: 2026-12-11
 tags: [cloudflare, d1, workers]
-draft: true
 ---
 
 This site has an Asteroids-style game where you shoot the page's own text. It has a leaderboard. The entire backend for that leaderboard — score submission, validation, rate limiting, top scores, admin panel — is about 200 lines of TypeScript in a single Cloudflare Worker, backed by a D1 database. No server, no container, no database to manage. Here is how it works.

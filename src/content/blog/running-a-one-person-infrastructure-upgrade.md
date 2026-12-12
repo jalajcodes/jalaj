@@ -4,7 +4,6 @@ emoji: '🏗️'
 description: 'How I moved critical APIs from Ruby to Node, took page speed from 50 to 95+, and kept millions of users online during the switch.'
 date: 2026-12-06
 tags: [engineering, ruby, node, performance]
-draft: true
 ---
 
 At GreatLearning (part of Byju's), I moved critical APIs from Ruby to Node, took page speed from 50 to 95+, and added Google sign-up across the platform — while millions of users hit these pages every month. Here is how I approached it, what broke, and what I learned about doing large infrastructure work as a single owner.

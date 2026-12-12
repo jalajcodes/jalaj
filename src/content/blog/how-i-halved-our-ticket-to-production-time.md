@@ -4,7 +4,6 @@ emoji: '⚡'
 description: 'The process changes behind our agent-assisted delivery flow — what was slow, how we measured it, and what the team looks like now.'
 date: 2026-12-03
 tags: [engineering, process, ai]
-draft: true
 ---
 
 Before the agent flow, a ticket at HabitNu took about four days to reach production. After, it takes about two. Here is what was actually slow, how we measured it, and what changed — the process story, not the [technical architecture](/blog/agent-assisted-sdlc-on-bedrock-agentcore).

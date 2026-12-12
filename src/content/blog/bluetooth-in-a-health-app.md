@@ -4,7 +4,6 @@ emoji: '📡'
 description: 'What it takes to integrate Bluetooth and Wi-Fi smart scales with a mobile app — proprietary protocols, real-time sync, and body composition data.'
 date: 2026-12-10
 tags: [bluetooth, mobile, hardware]
-draft: true
 ---
 
 A smart scale looks simple. You step on it, it shows a number. But behind that number is a surprisingly messy chain: Bluetooth scanning, proprietary byte formats, impedance calculations, and a sync pipeline that has to work when the user's phone is in the other room. I integrated both Bluetooth and Wi-Fi smart scales into HabitNu's app, end to end. Here is what that actually involved.

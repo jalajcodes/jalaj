@@ -4,7 +4,6 @@ emoji: '🍽️'
 description: 'How I structured LLM prompts for a real meal planner — dietary constraints, cultural preferences, failure modes, and the grocery list trick.'
 date: 2026-12-07
 tags: [ai, llms, product]
-draft: true
 ---
 
 At HabitNu, I built an AI-powered meal planner that takes a user's dietary preferences, health goals, and restrictions, and generates a personalised weekly meal plan with recipes, nutritional breakdown, and a grocery list. Here is what I learned about making LLMs produce output that real people will actually cook.

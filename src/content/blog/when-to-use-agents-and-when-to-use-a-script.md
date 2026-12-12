@@ -4,7 +4,6 @@ emoji: '🤖'
 description: 'A practical decision framework for choosing between AI agent orchestration and a deterministic script — from someone who has built both.'
 date: 2026-12-09
 tags: [ai, agents, engineering]
-draft: true
 ---
 
 I have built both: an [agent-assisted delivery flow](/blog/agent-assisted-sdlc-on-bedrock-agentcore) on Amazon Bedrock AgentCore, and plenty of plain scripts that move data, run checks, and automate deploys. The question I get most often is: "Should this be an agent?" Usually, the answer is no.

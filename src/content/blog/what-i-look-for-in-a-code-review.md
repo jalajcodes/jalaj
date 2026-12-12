@@ -4,7 +4,6 @@ emoji: '🔍'
 description: 'My checklist for reviewing pull requests — correctness first, then clarity, then style — and how reviews double as mentoring.'
 date: 2026-12-04
 tags: [engineering, leadership]
-draft: true
 ---
 
 I review a lot of pull requests. Over the last five years — AnitaB.org, GreatLearning, HabitNu — I have developed a consistent order of operations. Here it is, written down so my team (and future teams) know what to expect.
