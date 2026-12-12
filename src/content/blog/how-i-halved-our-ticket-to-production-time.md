@@ -1,12 +1,12 @@
 ---
 title: 'How I halved our ticket-to-production time'
 emoji: '⚡'
-description: 'The process changes behind our agent-assisted delivery flow — what was slow, how we measured it, and what the team looks like now.'
+description: 'The process changes behind our agent-assisted delivery flow: what was slow, how we measured it, and what the team looks like now.'
 date: 2026-12-03
 tags: [engineering, process, ai]
 ---
 
-Before the agent flow, a ticket at HabitNu took about four days to reach production. After, it takes about two. Here is what was actually slow, how we measured it, and what changed — the process story, not the [technical architecture](/blog/agent-assisted-sdlc-on-bedrock-agentcore).
+Before the agent flow, a ticket at HabitNu took about four days to reach production. After, it takes about two. Here is what was actually slow, how we measured it, and what changed. This is the process story, not the [technical architecture](/blog/agent-assisted-sdlc-on-bedrock-agentcore).
 
 ## What "slow" looked like
 
@@ -20,15 +20,15 @@ We were not slow at writing code. We were slow at handing it off.
 
 We tried tracking velocity (story points per sprint) and throughput (tickets closed per week), but neither told us what mattered. A team can close a lot of tickets and still take a week per ticket if they are all in flight at once.
 
-Cycle time — the wall-clock hours from "ticket moved to in-progress" to "code running in production" — was the metric that mapped to what we felt. When cycle time was high, the team felt stuck. When it dropped, they felt fast.
+Cycle time (the wall-clock hours from "ticket moved to in-progress" to "code running in production") was the metric that mapped to what we felt. When cycle time was high, the team felt stuck. When it dropped, they felt fast.
 
-We measured it with a simple script that pulled timestamps from Jira and GitHub. No fancy tool — just a Python script that ran weekly and dumped a CSV.
+We measured it with a simple script that pulled timestamps from Jira and GitHub. No fancy tool, just a Python script that ran weekly and dumped a CSV.
 
 ## Where the time went
 
 We broke cycle time into segments: coding, waiting-for-review, review-and-rework, waiting-for-deploy, and deploy-to-production.
 
-Coding was about 30% of the total. The rest was wait time and manual steps. Review turnaround alone was 20-25% — not because reviewers were lazy, but because they had their own work and reviews were async.
+Coding was about 30% of the total. The rest was wait time and manual steps. Review turnaround alone was 20-25%, not because reviewers were lazy, but because they had their own work and reviews were async.
 
 The deploy segment was smaller but had an outsized psychological cost. Developers did not deploy with confidence. A failed deploy meant a rollback, an investigation, and sometimes a hotfix PR through our multi-branch process. So people batched deploys, which made each one bigger and riskier.
 
@@ -41,11 +41,11 @@ I have written about the [AgentCore architecture](/blog/agent-assisted-sdlc-on-b
 - **Test agent** runs the full suite, identifies flaky tests, and reports coverage changes.
 - **Deploy agent** handles the promotion flow: develop to UAT to production, with the right merge strategy and the right checks at each step.
 
-Every stage has a human checkpoint. The agent proposes, the developer decides. No agent holds credentials or merges code on its own. This was deliberate — trust in the system depends on the team knowing they are always in control.
+Every stage has a human checkpoint. The agent proposes, the developer decides. No agent holds credentials or merges code on its own. This was deliberate. Trust in the system depends on the team knowing they are always in control.
 
 ## What changed
 
-**Review turnaround dropped from hours to minutes.** The agent's pre-check catches most of the comments a human reviewer would leave. The human review focuses on logic, architecture, and business correctness — the parts that actually need a brain.
+**Review turnaround dropped from hours to minutes.** The agent's pre-check catches most of the comments a human reviewer would leave. The human review focuses on logic, architecture, and business correctness, the parts that actually need a brain.
 
 **PR size went down.** When code generation handles the boilerplate, developers naturally scope their PRs tighter. Smaller PRs are faster to review, faster to test, and less risky to deploy.
 
@@ -59,7 +59,7 @@ Average cycle time went from roughly four days to roughly two. That is the "halv
 
 Side effects: PR size dropped by about 40%. Review turnaround went from next-morning to same-hour. Deploy frequency went from 2-3 times a week to daily.
 
-What did not improve: flaky tests. The agents run the tests, but they do not fix them. Cross-team dependencies also stayed slow — when a feature needs a change in another team's service, no amount of automation helps with the conversation.
+What did not improve: flaky tests. The agents run the tests, but they do not fix them. Cross-team dependencies also stayed slow. When a feature needs a change in another team's service, no amount of automation helps with the conversation.
 
 ## What I would do differently
 
@@ -73,4 +73,4 @@ What did not improve: flaky tests. The agents run the tests, but they do not fix
 
 Halving cycle time was not about writing faster code or hiring more people. It was about removing the waits between steps. Agents are the tool we used, but the insight is simpler: measure where the time goes, and automate the handoffs.
 
-Process improvement is a lead engineer's job. Not just the code — the system the code moves through.
+Process improvement is a lead engineer's job. Not just the code, but the system the code moves through.

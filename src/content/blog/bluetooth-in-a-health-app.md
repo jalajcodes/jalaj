@@ -1,7 +1,7 @@
 ---
 title: 'Bluetooth in a health app: pairing, protocols and 15 metrics from one scale'
 emoji: '📡'
-description: 'What it takes to integrate Bluetooth and Wi-Fi smart scales with a mobile app — proprietary protocols, real-time sync, and body composition data.'
+description: 'What it takes to integrate Bluetooth and Wi-Fi smart scales with a mobile app: proprietary protocols, real-time sync, and body composition data.'
 date: 2026-12-10
 tags: [bluetooth, mobile, hardware]
 ---
@@ -10,7 +10,7 @@ A smart scale looks simple. You step on it, it shows a number. But behind that n
 
 ## Why bother with smart scales
 
-Weight by itself is a poor health metric. Two people can weigh the same and have completely different body compositions. Smart scales measure bioelectrical impedance — they send a tiny current through your feet and measure the resistance — and from that, plus your height, age and gender, they calculate body fat percentage, muscle mass, water percentage, bone mass, BMR, visceral fat, metabolic age and more. Fifteen-plus metrics from one step-on.
+Weight by itself is a poor health metric. Two people can weigh the same and have completely different body compositions. Smart scales measure bioelectrical impedance (they send a tiny current through your feet and measure the resistance), and from that, plus your height, age and gender, they calculate body fat percentage, muscle mass, water percentage, bone mass, BMR, visceral fat, metabolic age and more. Fifteen-plus metrics from one step-on.
 
 For a health app, that is the difference between "you weigh 75 kg" and "your muscle mass is trending up while your body fat is dropping." The second one keeps users engaged.
 
@@ -20,7 +20,7 @@ We supported both Bluetooth Low Energy and Wi-Fi scales because different brands
 
 **BLE** scales pair with the phone. Data flows through the app: scale → phone → API. The app has to handle scanning, pairing, and receiving data in real time. The upside is it works anywhere. The downside is the phone has to be nearby.
 
-**Wi-Fi** scales connect to the home network and push data to our server directly. The app never touches the raw data — it just fetches it from the API. The upside is reliability. The downside is the user has to go through Wi-Fi setup, which is a whole separate flow involving QR codes and temporary access points.
+**Wi-Fi** scales connect to the home network and push data to our server directly. The app never touches the raw data; it just fetches it from the API. The upside is reliability. The downside is the user has to go through Wi-Fi setup, which is a whole separate flow involving QR codes and temporary access points.
 
 From the user's perspective, it should not matter which protocol their scale uses. They step on it and their data appears.
 
@@ -30,7 +30,7 @@ BLE pairing sounds straightforward until you try it on twenty different Android 
 
 The happy path takes about ten seconds. The unhappy paths are endless. The phone's Bluetooth is off. The scale is in pairing mode but not advertising. There are three scales in the room and the user picks the wrong one. The connection drops mid-discovery because the user walked away. Android 12 changed the Bluetooth permission model and half our users had not granted the new one.
 
-We built the pairing flow to be dead simple from the outside — tap "Add scale", step on it, done — and deeply defensive on the inside. Every step has a timeout, a retry, and a human-readable error message.
+We built the pairing flow to be dead simple from the outside (tap "Add scale", step on it, done) and deeply defensive on the inside. Every step has a timeout, a retry, and a human-readable error message.
 
 ## Proprietary byte formats
 
@@ -40,7 +40,7 @@ One brand sends weight in bytes 2–3 as a little-endian unsigned integer in uni
 
 We built a parser for each supported brand. Each parser takes the raw byte array and returns a common data object: `{ weight, impedance, unit, isStable }`. The app does not care which brand it is talking to after that point.
 
-When the documentation exists, great. When it does not — which is most of the time — you are staring at hex dumps, stepping on the scale repeatedly, and comparing the bytes to the number on the display.
+When the documentation exists, great. When it does not, which is most of the time, you are staring at hex dumps, stepping on the scale repeatedly, and comparing the bytes to the number on the display.
 
 ## Real-time sync and edge cases
 
@@ -54,20 +54,20 @@ Offline support matters too. If the BLE measurement comes in and the phone has n
 
 ## From impedance to body composition
 
-The scale gives you two numbers: weight and impedance. Everything else — body fat, muscle mass, water percentage, bone density, BMR, visceral fat, metabolic age — is calculated using bioelectrical impedance analysis (BIA) equations.
+The scale gives you two numbers: weight and impedance. Everything else (body fat, muscle mass, water percentage, bone density, BMR, visceral fat, metabolic age) is calculated using bioelectrical impedance analysis (BIA) equations.
 
-These equations take weight, impedance, height, age and gender as inputs. They are well-studied but not perfectly accurate — BIA is an estimation, not a measurement. We use published regression formulas and display the results with appropriate precision (one decimal place, not three).
+These equations take weight, impedance, height, age and gender as inputs. They are well-studied but not perfectly accurate. BIA is an estimation, not a measurement. We use published regression formulas and display the results with appropriate precision (one decimal place, not three).
 
 The calculations run on the server, not on the phone. This keeps the logic in one place, makes it testable, and means we can improve the formulas without shipping an app update.
 
 ## What I learned
 
-**Hardware integration is 20% protocol and 80% edge cases.** The pairing code took a week. The edge cases — reconnection, permission changes, Android vs iOS differences, scale firmware bugs — took months.
+**Hardware integration is 20% protocol and 80% edge cases.** The pairing code took a week. The edge cases (reconnection, permission changes, Android vs iOS differences, scale firmware bugs) took months.
 
 **Test on real devices.** BLE behaviour varies wildly between phone models. The simulator is useless for Bluetooth work. We kept a shelf of test phones and three different scale brands.
 
 **Users do not read instructions.** The pairing flow has to be obvious without documentation. If you need a help page, you have already lost.
 
-**Battery matters.** Keep BLE scanning to a minimum — it drains the phone battery. Connect only when needed, disconnect when done, and never leave a scan running in the background.
+**Battery matters.** Keep BLE scanning to a minimum. It drains the phone battery. Connect only when needed, disconnect when done, and never leave a scan running in the background.
 
-The whole integration — BLE, Wi-Fi, parsing, calculation, sync — ships as one seamless feature. The user steps on a scale and sees fifteen metrics in the app. That is the goal. Everything else is plumbing.
+The whole integration (BLE, Wi-Fi, parsing, calculation, sync) ships as one seamless feature. The user steps on a scale and sees fifteen metrics in the app. That is the goal. Everything else is plumbing.

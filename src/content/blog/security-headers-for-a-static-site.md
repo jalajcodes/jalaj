@@ -1,7 +1,7 @@
 ---
 title: 'Security headers for a static site (and why I added them anyway)'
 emoji: '🔒'
-description: 'CSP, HSTS, frame options and a permissions policy on a portfolio site — practical setup on Cloudflare, and why it matters even when you have nothing to protect.'
+description: 'CSP, HSTS, frame options and a permissions policy on a portfolio site: practical setup on Cloudflare, and why it matters even when you have nothing to protect.'
 date: 2026-12-12
 tags: [security, cloudflare, web]
 ---
@@ -10,7 +10,7 @@ This site has no login, no user data, no payment form. It is a portfolio with so
 
 ## Why bother
 
-The obvious objection: there is nothing to protect. No session cookies to steal, no form submissions to intercept, no admin panel to break into (well, there is one, but it is token-authenticated and not linked from anywhere).
+The obvious objection: there is nothing to protect. No session cookies to steal, no form submissions to intercept, no admin panel to break into. (Well, there is one, but it is token-authenticated and not linked from anywhere.)
 
 Three reasons I did it anyway:
 
@@ -30,7 +30,7 @@ Cloudflare reads a `public/_headers` file and applies the headers to matching pa
   ...
 ```
 
-The `/*` matches every request. You can add path-specific rules below — I use one for `/_astro/*` to set immutable caching on hashed assets. The file deploys with the site. No dashboard clicks, no Terraform, no API calls.
+The `/*` matches every request. You can add path-specific rules below; I use one for `/_astro/*` to set immutable caching on hashed assets. The file deploys with the site: no dashboard clicks, no Terraform, no API calls.
 
 ## Content-Security-Policy
 
@@ -38,14 +38,14 @@ CSP is the most powerful and most annoying header to get right. It tells the bro
 
 My policy, directive by directive:
 
-- **`default-src 'self'`** — start restrictive. Only this site's own resources are allowed unless a more specific directive overrides it.
-- **`script-src 'self' 'unsafe-inline'`** — Astro inlines some scripts for the theme switch and hydration. I would love to use nonces instead, but Astro does not support them yet. This is the one compromise.
-- **`style-src 'self' 'unsafe-inline'`** — Tailwind and Astro both inline styles. Same story.
-- **`font-src 'self'`** — all fonts are self-hosted via Astro's Fonts API. No Google Fonts CDN call.
-- **`img-src 'self' data:`** — images from this site plus data URIs (some SVGs use them).
-- **`connect-src 'self'`** — fetch and XHR only to this site's own API.
-- **`worker-src 'self' blob:`** — Pagefind's search uses a web worker loaded from a blob URL.
-- **`script-src-elem` with `'wasm-unsafe-eval'`** — Pagefind runs WebAssembly for its search index. This directive allows it without opening up `eval()` for everything else.
+- **`default-src 'self'`**: start restrictive. Only this site's own resources are allowed unless a more specific directive overrides it.
+- **`script-src 'self' 'unsafe-inline'`**: Astro inlines some scripts for the theme switch and hydration. I would love to use nonces instead, but Astro does not support them yet. This is the one compromise.
+- **`style-src 'self' 'unsafe-inline'`**: Tailwind and Astro both inline styles. Same story.
+- **`font-src 'self'`**: all fonts are self-hosted via Astro's Fonts API. No Google Fonts CDN call.
+- **`img-src 'self' data:`**: images from this site plus data URIs (some SVGs use them).
+- **`connect-src 'self'`**: fetch and XHR only to this site's own API.
+- **`worker-src 'self' blob:`**: Pagefind's search uses a web worker loaded from a blob URL.
+- **`script-src-elem` with `'wasm-unsafe-eval'`**: Pagefind runs WebAssembly for its search index. This directive allows it without opening up `eval()` for everything else.
 
 If I ever add analytics, an embed, or a third-party script, I add its origin to the matching directive. The CSP makes that a conscious decision, not an invisible default.
 
@@ -55,7 +55,7 @@ If I ever add analytics, an embed, or a third-party script, I add its origin to 
 X-Frame-Options: DENY
 ```
 
-This prevents any other site from embedding mine in an iframe. The CSP equivalent is `frame-ancestors 'none'`, and I set both — older browsers read X-Frame-Options, newer ones read CSP.
+This prevents any other site from embedding mine in an iframe. The CSP equivalent is `frame-ancestors 'none'`, and I set both. Older browsers read X-Frame-Options, newer ones read CSP.
 
 For a portfolio site, there is no reason anyone should be iframing your pages. Blocking it prevents clickjacking, where someone overlays your site with invisible buttons.
 
@@ -67,7 +67,7 @@ Strict-Transport-Security: max-age=31536000
 
 This tells browsers to only connect over HTTPS for the next year. After the first visit, the browser will refuse to load the site over HTTP even if someone types `http://` explicitly.
 
-I deliberately left out `includeSubDomains` and `preload`. The domain has no subdomains yet, and HSTS preload is a one-way trip — once you are on the preload list, removing your site requires waiting for browser updates to propagate. For a personal site, the basic header is plenty.
+I deliberately left out `includeSubDomains` and `preload`. The domain has no subdomains yet, and HSTS preload is a one-way trip: once you are on the preload list, removing your site requires waiting for browser updates to propagate. For a personal site, the basic header is plenty.
 
 ## X-Content-Type-Options
 
@@ -95,7 +95,7 @@ It is defence in depth. Each layer assumes the previous one might fail.
 Referrer-Policy: strict-origin-when-cross-origin
 ```
 
-When a visitor clicks a link to another site, this sends only the origin (`https://jalaj.fyi`) and not the full URL path. This protects URL structure — useful if you have unlisted pages like `/admin`.
+When a visitor clicks a link to another site, this sends only the origin (`https://jalaj.fyi`) and not the full URL path. This protects URL structure, which is useful if you have unlisted pages like `/admin`.
 
 ## Immutable caching
 
@@ -112,8 +112,8 @@ This is not a security header, but it lives in the same file and it is worth men
 
 After every deploy, I check two things:
 
-1. **securityheaders.com** — scan the URL and get a letter grade. The site currently scores an A.
-2. **Chrome DevTools → Console** — look for CSP violation reports. If I accidentally added a script from a source not in the policy, the console tells me immediately.
+1. **securityheaders.com**: scan the URL and get a letter grade. The site currently scores an A.
+2. **Chrome DevTools, Console tab**: look for CSP violation reports. If I accidentally added a script from a source not in the policy, the console tells me immediately.
 
 The first time I deployed CSP, the page broke because I had forgotten `'wasm-unsafe-eval'` for Pagefind. The console showed the exact directive that blocked it. Five minutes to fix.
 
