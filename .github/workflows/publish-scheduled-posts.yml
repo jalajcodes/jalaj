@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   publish:
@@ -64,3 +65,9 @@ jobs:
           git add -A
           git commit -m "Publish scheduled blog posts for $(date -u +%Y-%m-%d)"
           git push
+
+      - name: Trigger deploy
+        if: steps.check.outputs.published != '0'
+        run: gh workflow run deploy.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
