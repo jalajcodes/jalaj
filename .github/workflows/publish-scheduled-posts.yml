@@ -13,7 +13,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Random jitter (0–45 min)
+      - name: Random jitter (0–45 min, skipped on manual trigger)
+        if: github.event_name == 'schedule'
         run: |
           jitter=$((RANDOM % 2700))
           echo "Sleeping ${jitter}s before publishing"
