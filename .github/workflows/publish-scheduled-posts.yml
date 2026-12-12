@@ -42,7 +42,7 @@ jobs:
             fi
 
             # Publish if the post date is today or in the past
-            if [ "$post_date" \<= "$today" ]; then
+            if [ ! "$post_date" \> "$today" ]; then
               echo "📰 Publishing $file (date: $post_date)"
               sed -i '/^draft: true$/d' "$file"
               published=$((published + 1))
