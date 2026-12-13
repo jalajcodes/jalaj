@@ -4,7 +4,6 @@ emoji: '🎮'
 description: 'The hidden whimsy in jalaj.fyi: a Konami code, disco mode, an Asteroids game that eats the page, and letters that squish when you touch them.'
 date: 2026-12-13
 tags: [meta, ux, fun]
-draft: true
 ---
 
 A portfolio is a first impression. First impressions are emotional. The hire-me content on jalaj.fyi is front and centre: case studies, proof numbers, a resume page, a clear call to action. But underneath all of that, there is a layer of hidden whimsy that most visitors will never find. Here is what is in there and why.
