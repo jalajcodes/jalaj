@@ -4,7 +4,6 @@ emoji: '📝'
 description: 'Lessons from AnitaB.org to GreatLearning to HabitNu, on code, teams, career and the things nobody tells you at the start.'
 date: 2026-12-14
 tags: [career, meta]
-draft: true
 ---
 
 Five years ago I pushed my first real commit to a codebase I did not write, at a company I had just joined, with no idea what I was doing. Since then I have worked at three companies, gone from individual contributor to lead, shipped to millions of users, and learned most of what I know the hard way. Here is what I would tell the version of me who was just starting.
