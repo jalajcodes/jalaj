@@ -2,6 +2,7 @@ import { defineConfig, fontProviders } from 'astro/config'
 import sitemap from '@astrojs/sitemap'
 import tailwindcss from '@tailwindcss/vite'
 import expressiveCode from 'astro-expressive-code'
+import { pluginLineNumbers } from '@expressive-code/plugin-line-numbers'
 import mdx from '@astrojs/mdx'
 
 export default defineConfig({
@@ -61,9 +62,11 @@ export default defineConfig({
   integrations: [
     // Code blocks: frames, line highlighting, diffs and a copy button. Themes follow the site's own light/dark switch.
     expressiveCode({
+      plugins: [pluginLineNumbers()],
       themes: ['github-dark-dimmed', 'github-light'],
       themeCssSelector: (theme) => `[data-theme='${theme.type}']`,
       useDarkModeMediaQuery: false,
+      defaultProps: { showLineNumbers: true },
       styleOverrides: {
         borderRadius: '0.75rem',
         borderColor: 'var(--line)',
