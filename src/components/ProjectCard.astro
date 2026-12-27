@@ -50,7 +50,7 @@ const { project: p, wide = false } = Astro.props
         Open ↗
       </a>
     )}
-    <a class="sweep" href={repoUrl(p.slug)}>
+    <a class="sweep" href={p.code ?? repoUrl(p.slug)}>
       Code ↗
     </a>
   </div>
