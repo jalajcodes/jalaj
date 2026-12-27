@@ -190,6 +190,13 @@ async function boot() {
       fn(+e.value)
     })
   }
+  const assist = $<HTMLInputElement>('assist')
+  assist.checked = store.get('assist', 'on') === 'on'
+  game.player.assist = assist.checked
+  assist.addEventListener('change', () => {
+    game.player.assist = assist.checked
+    store.set('assist', assist.checked ? 'on' : 'off')
+  })
   range('volume', '0.7', (v) => game.audio.setVolume(v))
   range('sensitivity', '1', (v) => (input.sensitivity = v))
 

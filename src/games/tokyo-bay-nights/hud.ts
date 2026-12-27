@@ -1,7 +1,9 @@
+import * as THREE from 'three/webgpu'
 import { STATIONS } from './audio'
 import { PLACES, type City } from './city'
 import { HALF, ISLAND, PITCH, clamp, dist2, nodeAt } from './core'
 import type { Game } from './game'
+import type { Human } from './humans'
 import { TRACK_Z } from './rail'
 import { WEAPONS } from './player'
 
@@ -199,6 +201,15 @@ export class Hud {
     this.draw(c, Math.min(c.clientWidth, c.clientHeight) / 1010, 0, 30, 0, true)
   }
 
+  private spot = new THREE.Vector3()
+  private pocket = 0
+  private seenFull = new WeakMap<Human, number>()
+  private full(h: Human) {
+    const most = Math.max(h.health, this.seenFull.get(h) ?? 0)
+    this.seenFull.set(h, most)
+    return most || 1
+  }
+
   update(dt: number, prompt: string) {
     const G = this.game
     const p = G.player
@@ -216,6 +227,7 @@ export class Hud {
     const heat = G.police
     this.show('heat', heat.level > 0)
     $('heat').classList.toggle('lost', heat.level > 0 && !heat.seen)
+    $('heat').setAttribute('aria-label', `Wanted level ${heat.level} of 5`)
     ;[...$('heat').children].forEach((e, i) => e.classList.toggle('lit', i < heat.level))
     this.show('speed', !!p.car)
     if (p.car) {
@@ -232,6 +244,17 @@ export class Hud {
     this.set('ammo', p.weapon ? String(p.ammo[p.weapon]) : '')
     this.show('cross', !p.car && !p.riding && p.weapon > 0)
     $('cross').classList.toggle('tight', p.aiming)
+    $('cross').classList.toggle('hot', !!p.target)
+    this.show('lock', !!p.target)
+    if (p.target) {
+      const h = p.target
+      const at = this.spot
+        .copy(h.pos)
+        .setY(h.pos.y + (h.downFor > 0 ? 0.35 : 1.2))
+        .project(G.camera)
+      $('lock').style.transform = `translate(${((at.x + 1) / 2) * innerWidth}px, ${((1 - at.y) / 2) * innerHeight}px)`
+      $('lock-hp').style.width = `${clamp(h.health / this.full(h), 0, 1) * 100}%`
+    }
     this.set('prompt', prompt, true)
     this.show('prompt', !!prompt)
     const m = G.missions
@@ -268,6 +291,10 @@ export class Hud {
     this.bannerT = 7
   }
   cash(n: number, why: string) {
+    // Bundles picked up in quick succession read as one amount.
+    const loose = !why && n > 0
+    this.pocket = loose ? n + (this.cashT > 0 ? this.pocket : 0) : 0
+    if (loose) n = this.pocket
     this.set('earned', `${n < 0 ? '−' : '+'}¥${Math.abs(n)}${why ? ` ${why}` : ''}`)
     $('earned').classList.toggle('minus', n < 0)
     this.show('earned', true)

@@ -15,6 +15,8 @@ export const WEAPONS = [
 const HALF_H = 0.55
 const R = 0.32
 
+const chest = (h: Human, out: THREE.Vector3) => out.copy(h.pos).setY(h.pos.y + (h.downFor > 0 ? 0.35 : 1.2))
+
 export class Player {
   human = new Human(MIKA)
   pos = new THREE.Vector3(-190, 0.2, 224)
@@ -42,6 +44,14 @@ export class Player {
   private triggerWas = false
   private camDist = 5
   shake = 0
+  /** The car underfoot, if she is standing on one. */
+  perch: Vehicle | null = null
+  private carry = new THREE.Vector3()
+  assist = true
+  target: Human | null = null
+  private snap = 0
+  private aimWas = false
+  private eyeY = 0
 
   constructor(private game: Game) {
     const w = game.phys.world
@@ -51,7 +61,7 @@ export class Player {
       this.body,
     )
     this.ctl = w.createCharacterController(0.02)
-    this.ctl.enableAutostep(0.4, 0.15, false)
+    this.ctl.enableAutostep(0.4, 0.15, true)
     this.ctl.enableSnapToGround(0.3)
     this.ctl.setMaxSlopeClimbAngle(0.95)
     game.humans.push(this.human)
@@ -63,6 +73,8 @@ export class Player {
     this.prev.copy(this.pos)
     this.vel.set(0, 0, 0)
     this.vy = 0
+    this.perch = null
+    this.carry.set(0, 0, 0)
     this.human.yaw = yaw
     this.human.downFor = 0
     this.human.tilt = 0
@@ -84,6 +96,8 @@ export class Player {
   }
 
   enter(v: Vehicle) {
+    this.perch = this.target = null
+    this.eyeY = 0
     this.car = v
     v.driver = 'player'
     v.siren = false
@@ -142,7 +156,10 @@ export class Player {
     this.camPitch = clamp(this.camPitch + f.dy, -0.55, 1.2)
     const v = this.car
     if (v && this.lookIdle > 1.1 && Math.abs(v.speed) > 2) {
-      const want = v.speed > -1 ? v.yaw : v.yaw + Math.PI
+      // The drawn heading moves between physics steps, so following it keeps the camera from stuttering.
+      const q = v.group.quaternion
+      const yaw = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y))
+      const want = v.speed > -1 ? yaw : yaw + Math.PI
       this.camYaw = wrapAngle(this.camYaw + wrapAngle(want - this.camYaw) * (1 - Math.exp(-3.4 * dt)))
       this.camPitch = damp(this.camPitch, 0.17, 2.5, dt)
     }
@@ -179,7 +196,9 @@ export class Player {
     h.armed = this.weapon > 0 && !this.swimming
     this.aiming = f.aim && this.weapon > 0 && !this.swimming && h.downFor <= 0
 
+    this.ride()
     if (h.downFor > 0 || h.dead) {
+      this.target = null
       h.pos.copy(this.pos)
       h.vel.copy(this.vel)
       tumble(h, dt)
@@ -208,13 +227,14 @@ export class Player {
     else {
       if (this.onGround && this.vy < 0) this.vy = -1
       if (f.jump && this.onGround) {
-        this.vy = 6.4
+        this.vy = 7
         this.onGround = false
       }
       this.vy -= 17 * dt
     }
     const fall = this.vy
-    this.shift({ x: this.vel.x * dt, y: this.vy * dt, z: this.vel.z * dt })
+    const c = this.carry
+    this.shift({ x: (this.vel.x + c.x) * dt, y: (this.vy + c.y) * dt, z: (this.vel.z + c.z) * dt })
     if (this.onGround && fall < -13) {
       this.hurt((-fall - 12) * 6)
       h.downFor = 0.8
@@ -235,7 +255,80 @@ export class Player {
     h.airborne = !this.onGround && !this.swimming && this.pos.y - this.floor() > 0.12
     h.gaze = Math.abs(turn) < 1.9 ? clamp(turn, -1, 1) || 0.001 : 0.001
     h.advance(dt)
+    this.seek(f)
     this.shoot(f)
+  }
+
+  /** Finds the car underfoot and picks up its motion, so standing on a moving roof works. */
+  private ride() {
+    const p = this.pos
+    let on: Vehicle | null = null
+    if (this.vy <= 0.5 && this.human.downFor <= 0) {
+      const hit = this.game.phys.cast(
+        p.x,
+        p.y + 0.6,
+        p.z,
+        0,
+        -1,
+        0,
+        0.6 + (this.perch ? 0.45 : 0.15),
+        LAYER.WORLD | LAYER.CAR,
+      )
+      const body = hit?.collider.parent()
+      on = (body && this.game.vehicles.find((v) => v.body.handle === body.handle)) || null
+    }
+    if (on) {
+      if (!this.perch) this.vel.sub(on.vel).setY(0)
+      const rx = p.x - on.pos.x
+      const ry = p.y - on.pos.y
+      const rz = p.z - on.pos.z
+      const a = on.ang
+      this.carry.set(on.vel.x + a.y * rz - a.z * ry, on.vel.y + a.z * rx - a.x * rz, on.vel.z + a.x * ry - a.y * rx)
+      this.human.yaw += a.y * STEP
+    } else if (this.perch) {
+      this.vel.add(this.carry).setY(0)
+      this.vy += this.carry.y
+      this.carry.set(0, 0, 0)
+    }
+    this.perch = on
+  }
+
+  /** Picks the person nearest the crosshair and eases the view onto them. */
+  private seek(f: Frame) {
+    const pressed = this.aiming && !this.aimWas
+    this.aimWas = this.aiming
+    this.snap = pressed ? 0.3 : Math.max(0, this.snap - STEP)
+    if (!this.assist || this.weapon === 0 || this.swimming || !this.ammo[this.weapon]) {
+      this.target = null
+      return
+    }
+    const o = new THREE.Vector3()
+    const d = new THREE.Vector3()
+    const to = new THREE.Vector3()
+    this.aimRay(o, d)
+    let best = 1
+    let found: Human | null = null
+    for (const h of this.game.humans) {
+      if (h === this.human || h.hidden || h.dead) continue
+      const far = Math.hypot(h.pos.x - this.pos.x, h.pos.z - this.pos.z)
+      if (far > (h.armed ? 55 : 28)) continue
+      chest(h, to).sub(o)
+      // Armed people are what you usually want, so passers-by only count when the crosshair is right on them.
+      const cone = (h.armed ? (this.snap > 0 ? 0.45 : this.aiming ? 0.17 : 0.12) : 0.05) * (h === this.target ? 1.5 : 1)
+      const score = to.normalize().angleTo(d) / cone + (far / 60) * 0.2
+      if (score >= best) continue
+      const c = chest(h, to)
+      if (!this.game.phys.clear(this.pos.x, this.pos.y + 1.44, this.pos.z, c.x, c.y, c.z)) continue
+      best = score
+      found = h
+    }
+    this.target = found
+    if (!found || !(this.aiming || f.fire)) return
+    chest(found, to).sub(o).normalize()
+    const rate = this.snap > 0 ? 15 : 6 / (1 + (Math.abs(f.dx) + Math.abs(f.dy)) * 80)
+    const k = 1 - Math.exp(-rate * STEP)
+    this.camYaw = wrapAngle(this.camYaw + wrapAngle(Math.atan2(to.x, to.z) - this.camYaw) * k)
+    this.camPitch += (-Math.asin(clamp(to.y, -1, 1)) - this.camPitch) * k
   }
 
   private floor() {
@@ -300,7 +393,9 @@ export class Player {
     d.z += (Math.random() - 0.5) * spread
     d.normalize()
     const lead = Math.max(0, o.distanceTo(this.pos) - 0.6)
-    const target = g.probe(o.clone().addScaledVector(d, lead), d, h).point
+    const target = this.target
+      ? chest(this.target, new THREE.Vector3())
+      : g.probe(o.clone().addScaledVector(d, lead), d, h).point
     const muzzle = new THREE.Vector3(
       this.pos.x + Math.sin(h.yaw) * 0.75 - Math.cos(h.yaw) * 0.2,
       this.pos.y + 1.44,
@@ -317,6 +412,13 @@ export class Player {
     if (v) at.lerpVectors(v.prevPos, v.pos, alpha)
     else at.lerpVectors(this.prev, this.pos, alpha)
     this.human.pos.copy(at)
+    this.human.prev.copy(at)
+    this.human.prevYaw = this.human.yaw
+    if (v) {
+      // The body bobs on its springs; the view should not.
+      this.eyeY = this.eyeY && Math.abs(at.y - this.eyeY) < 2 ? damp(this.eyeY, at.y, 9, dt) : at.y
+      at.y = this.eyeY
+    }
     const fast = v ? clamp(Math.abs(v.speed) / 50, 0, 1) : 0
     const want = this.riding ? 17 : v ? v.spec.L * 0.75 + 3.1 + fast * 1.6 : this.aiming ? 2.1 : 4.6
     const cp = Math.cos(this.camPitch)

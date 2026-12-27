@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu'
 import { AudioEngine, STATIONS } from './audio'
 import { City, PLACES } from './city'
-import { HALF, LAYER, Physics, STEP, dist2, groundY, pick, wrapAngle } from './core'
+import { HALF, LAYER, Physics, STEP, dist2, groundY, pick, rand, wrapAngle } from './core'
 import { Effects } from './effects'
 import { Environment } from './environment'
 import { Highway } from './highway'
 import type { Hud } from './hud'
+import { Batch } from './geo'
 import { Human, HumanRenderer } from './humans'
 import type { Frame, Input } from './input'
 import { Missions } from './missions'
@@ -24,6 +25,8 @@ interface Pickup {
   kind: 'cash' | 'ammo' | 'daruma'
   value: number
   life: number
+  /** Still flying out of someone's pocket. */
+  toss?: THREE.Vector3
 }
 interface Save {
   money: number
@@ -47,6 +50,13 @@ export const UPGRADES: { id: keyof Tune; name: string; does: string; cost: numbe
     cost: [300, 700, 1400],
   },
 ]
+
+const NOTES = new Batch()
+  .box('#8fe0b0', 0, 0, 0, 0.42, 0.1, 0.22)
+  .box('#fff6dc', 0, 0, 0, 0.1, 0.108, 0.228)
+  .box('#5fb98a', 0, 0.052, 0, 0.36, 0.004, 0.16)
+  .geometry()
+const NOTES_MAT = new THREE.MeshBasicNodeMaterial({ vertexColors: true })
 
 export class Game {
   scene = new THREE.Scene()
@@ -246,7 +256,8 @@ export class Game {
   fire(from: THREE.Vector3, dir: THREE.Vector3, by: Human, damage: number) {
     const mine = by === this.player.human
     const r = this.probe(from, dir, by)
-    this.fx.tracer(from, r.point)
+    this.fx.tracer(from, r.point, !!r.human)
+    if (r.human) this.fx.blood(r.point, dir, groundY(r.point.x, r.point.z))
     this.audio.shot(from)
     if (r.human) {
       if (r.human === this.player.human) this.player.hurt(damage)
@@ -270,20 +281,32 @@ export class Game {
     }
     if (h.health > 0 || h.dead) return
     h.dead = true
-    if (mine && Math.random() < 0.7) this.drop('cash', h.pos.x, h.pos.z, 10 + Math.floor(Math.random() * 50))
+    this.spill(h)
     if (mine && h.armed) this.drop('ammo', h.pos.x + 0.6, h.pos.z, 12)
+  }
+
+  /** Whatever was in their pockets lands around them as a few bundles of notes. */
+  private spill(h: Human) {
+    const total = h.armed ? rand(60, 150) : rand(20, 90)
+    const n = total > 90 ? 4 : total > 45 ? 3 : 2
+    for (let i = 0; i < n; i++) {
+      const k = this.drop('cash', h.pos.x, h.pos.z, Math.max(5, Math.round(total / n / 5) * 5), 60)
+      const a = (i / n) * Math.PI * 2 + rand(-0.5, 0.5)
+      k.m.position.y = h.pos.y + 1
+      k.toss = new THREE.Vector3(Math.sin(a) * rand(1.2, 2.2), rand(2.5, 4), Math.cos(a) * rand(1.2, 2.2))
+    }
   }
 
   drop(kind: Pickup['kind'], x: number, z: number, value: number, life = 40) {
     const g =
       kind === 'cash'
-        ? new THREE.BoxGeometry(0.42, 0.1, 0.24)
+        ? NOTES
         : kind === 'ammo'
           ? new THREE.BoxGeometry(0.34, 0.24, 0.24)
           : new THREE.SphereGeometry(0.42, 16, 12).scale(1, 1.08, 0.95)
     const m = new THREE.Mesh(
       g,
-      new THREE.MeshBasicNodeMaterial({ color: { cash: '#8fe0b0', ammo: '#ffc65a', daruma: '#e5392a' }[kind] }),
+      kind === 'cash' ? NOTES_MAT : new THREE.MeshBasicNodeMaterial({ color: kind === 'ammo' ? '#ffc65a' : '#e5392a' }),
     )
     if (kind === 'daruma') {
       const face = new THREE.Mesh(
@@ -303,7 +326,9 @@ export class Game {
     }
     m.position.set(x, groundY(x, z) + 0.6, z)
     this.scene.add(m)
-    this.pickups.push({ m, x, z, kind, value, life })
+    const k: Pickup = { m, x, z, kind, value, life }
+    this.pickups.push(k)
+    return k
   }
 
   private daruma() {
@@ -508,7 +533,12 @@ export class Game {
         if (h.hidden || h.dead || h.downFor > 0.4) continue
         if (Math.abs(h.pos.x - v.pos.x) > 5 || Math.abs(h.pos.z - v.pos.z) > 5) continue
         v.local(h.pos, rel)
-        if (Math.abs(rel.x) > v.spec.W / 2 + 0.25 || Math.abs(rel.z) > v.spec.L / 2 + 0.3 || Math.abs(rel.y) > 1.6)
+        if (
+          Math.abs(rel.x) > v.spec.W / 2 + 0.25 ||
+          Math.abs(rel.z) > v.spec.L / 2 + 0.3 ||
+          Math.abs(rel.y) > 1.6 ||
+          rel.y > 0.6
+        )
           continue
         h.vel.set(
           v.vel.x * 0.75 + v.left.x * Math.sign(rel.x) * 2,
@@ -632,6 +662,18 @@ export class Game {
     this.pickups = this.pickups.filter((k) => {
       k.life -= dt
       k.m.rotation.y += dt * 2
+      if (k.toss) {
+        k.toss.y -= 14 * dt
+        k.m.position.addScaledVector(k.toss, dt)
+        k.x = k.m.position.x
+        k.z = k.m.position.z
+        const y = groundY(k.x, k.z) + 0.45
+        if (k.toss.y < 0 && k.m.position.y < y) {
+          k.m.position.y = y
+          k.toss = undefined
+        }
+        return true
+      }
       k.m.position.y += Math.sin(this.time * 3 + k.x) * 0.004
       const got = dist2(k.x, k.z, p.pos.x, p.pos.z) < (p.car ? 2.2 : 1.3) && Math.abs(p.pos.y - k.m.position.y) < 2.5
       if (!got && k.life > 0) return true
@@ -656,6 +698,10 @@ export class Game {
 
   private fixed(f: Frame) {
     const p = this.player
+    for (const h of this.humans) {
+      h.prev.copy(h.pos)
+      h.prevYaw = h.yaw
+    }
     if (!this.demo) {
       p.step(this.busy || this.held ? { ...f, x: 0, y: 0, fire: false, jump: false, brake: this.held || f.brake } : f)
       if (p.riding?.stopped && this.rail.dwell < 14.5 && this.rail.dwell > 12) p.alight()
@@ -717,7 +763,7 @@ export class Game {
       this.fixed(f)
     }
     const alpha = this.acc / STEP
-    for (const v of this.vehicles) v.render(alpha, this.time)
+    for (const v of this.vehicles) v.render(alpha, this.time, this.camera.position)
     this.rail.render(alpha, this.time, dt)
     Vehicle.wet = this.env.wet
     this.traffic.target = p.pos.y > 5 ? 14 : 28
@@ -732,7 +778,7 @@ export class Game {
     this.city.update(dt)
     this.fx.update(dt)
     this.env.update(dt, this.demo ? new THREE.Vector3() : p.pos, this.camera)
-    this.people.draw(this.humans, this.camera.position)
+    this.people.draw(this.humans, this.camera.position, alpha)
 
     const car = p.car
     const n = this.env.night

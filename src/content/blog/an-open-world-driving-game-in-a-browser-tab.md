@@ -10,7 +10,7 @@ There is now a small city on this site. [Tokyo Bay Nights](/tokyo-bay-nights/) i
 
 It belongs to a genre I have always liked, but the city, the characters, the story and the music are its own. The streets are invented too. Please do not use it to navigate the real Tokyo.
 
-I built it with Claude Code. It is about 8,000 lines of TypeScript, and this post covers the parts I found interesting.
+I built it with Claude Code. It is almost 9,000 lines of TypeScript, and this post covers the parts I found interesting.
 
 ## The stack
 

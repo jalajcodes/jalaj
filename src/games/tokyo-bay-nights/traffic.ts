@@ -169,7 +169,12 @@ export class Driver {
       )
         see(o.pos.x, o.pos.z, o.spec.L / 2, 1.75, o.vel.x * v.fwd.x + o.vel.z * v.fwd.z, o === game.player.car)
     for (const h of game.humans)
-      if (!h.hidden && !h.dead && Math.abs(h.pos.y - v.pos.y) < 4)
+      if (
+        !h.hidden &&
+        !h.dead &&
+        Math.abs(h.pos.y - v.pos.y) < 4 &&
+        !(h === game.player.human && game.player.perch === v)
+      )
         see(h.pos.x, h.pos.z, 0.3, 1.4, 0, h === game.player.human)
     if (want < 0.3 && this.stuck > -9) {
       this.stuck -= STEP

@@ -57,11 +57,14 @@ class Pool {
 }
 
 const SKIDS = 700
+const STAINS = 90
 export class Effects {
   private puff: Pool
   private spark: Pool
   private skid: THREE.InstancedMesh
   private skidAt = 0
+  private stain: THREE.InstancedMesh
+  private stainAt = 0
   private tracers: { m: THREE.Mesh; t: number }[] = []
   private flash = new THREE.PointLight('#ffb866', 0, 26, 1.6)
 
@@ -78,7 +81,20 @@ export class Effects {
     )
     this.skid.frustumCulled = false
     for (let i = 0; i < SKIDS; i++) this.skid.setMatrixAt(i, m.makeScale(0, 0, 0))
-    scene.add(this.skid, this.flash)
+    this.stain = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(1, 9).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardNodeMaterial({
+        color: '#5e0b0a',
+        roughness: 0.35,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      }),
+      STAINS,
+    )
+    this.stain.frustumCulled = false
+    for (let i = 0; i < STAINS; i++) this.stain.setMatrixAt(i, m.makeScale(0, 0, 0))
+    scene.add(this.skid, this.stain, this.flash)
     const g = new THREE.BoxGeometry(0.03, 0.03, 1)
     for (let i = 0; i < 16; i++) {
       const t = new THREE.Mesh(g, new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(4, 2.8, 1.2) }))
@@ -169,7 +185,38 @@ export class Effects {
     this.skidAt = (this.skidAt + 1) % SKIDS
     this.skid.instanceMatrix.needsUpdate = true
   }
-  tracer(a: THREE.Vector3, b: THREE.Vector3) {
+  /** A spray from a bullet wound, thrown mostly the way the bullet was going, with a few drops on the ground. */
+  blood(at: THREE.Vector3, dir: THREE.Vector3, ground: number) {
+    for (let i = 0; i < 16; i++) {
+      const k = rand(0.5, 3.4)
+      const back = i % 4 === 0 ? -0.6 : 1
+      this.spark.emit(
+        at.x,
+        at.y,
+        at.z,
+        dir.x * k * back + rand(-1, 1),
+        rand(-0.2, 2.2),
+        dir.z * k * back + rand(-1, 1),
+        rand(0.3, 0.65),
+        rand(0.014, 0.042),
+        0,
+        11,
+        i % 3 ? '#8f1410' : '#b3231b',
+      )
+    }
+    for (let i = 0; i < 3; i++) {
+      const r = rand(0.05, 0.17)
+      const far = rand(0.1, 1.1)
+      p.set(at.x + dir.x * far + rand(-0.25, 0.25), ground + 0.035 + i * 0.002, at.z + dir.z * far + rand(-0.25, 0.25))
+      this.stain.setMatrixAt(
+        this.stainAt,
+        m.compose(p, q.setFromAxisAngle(up, rand(0, 6)), s.set(r, 1, r * rand(0.6, 1.5))),
+      )
+      this.stainAt = (this.stainAt + 1) % STAINS
+    }
+    this.stain.instanceMatrix.needsUpdate = true
+  }
+  tracer(a: THREE.Vector3, b: THREE.Vector3, soft = false) {
     const t = this.tracers.find((k) => k.t <= 0) ?? this.tracers[0]
     t.t = 0.06
     t.m.visible = true
@@ -177,7 +224,7 @@ export class Effects {
     t.m.lookAt(b)
     t.m.scale.z = a.distanceTo(b)
     this.light(a.x, a.y, a.z, 40)
-    this.sparks(b.x, b.y, b.z, 4)
+    if (!soft) this.sparks(b.x, b.y, b.z, 4)
   }
   update(dt: number) {
     this.puff.update(dt)

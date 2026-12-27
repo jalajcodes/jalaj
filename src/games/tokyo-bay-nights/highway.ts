@@ -488,15 +488,32 @@ export class Highway {
       }
       for (const at of [y - 2, 34, 47]) solid.box('#e6e9e6', tx, at, z, 1.8, 1.6, 15)
     }
-    const cable = (x: number) => (Math.abs(x) < 70 ? y + 5 + (x / 70) ** 2 * 25 : 48 - ((Math.abs(x) - 70) / 45) * 29)
+    const cable = (x: number) => y + 5 + (x / 70) ** 2 * 26
     for (const o of [-8.4, 8.4])
-      for (let x = -112; x < 112; x += 7) {
+      for (let x = -70; x < 70; x += 7) {
         const [a, b] = [cable(x), cable(x + 7)]
         const g = new THREE.BoxGeometry(Math.hypot(7, b - a), 0.28, 0.28).rotateZ(Math.atan2(b - a, 7))
         solid.add(g, '#e6e9e6', x + 3.5, (a + b) / 2, z + o)
         bulbs.push([x, a + 0.35, z + o])
-        if (Math.abs(x) < 70) solid.box('#c9cfce', x, (a + y) / 2, z + o, 0.09, a - y, 0.09)
+        if (x > -70) solid.box('#c9cfce', x, (a + y) / 2, z + o, 0.09, a - y, 0.09)
       }
+    // The road bends just past the towers, so the side cables come down to its edges instead of running straight on.
+    const along = new THREE.Vector3(0, 0, 1)
+    for (const tx of [-70, 70]) {
+      const s = this.loop.locate(tx, z).s
+      for (const o of [-8.4, 8.4]) {
+        const end = this.loop.at(s - Math.sign(tx) * 42, o)
+        const a = new THREE.Vector3(tx, 48, z + o)
+        const b = new THREE.Vector3(end.x, end.y + 1.2, end.z)
+        const way = b.clone().sub(a)
+        const len = way.length()
+        const g = new THREE.BoxGeometry(0.28, 0.28, len)
+        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(along, way.normalize()))
+        solid.add(g, '#e6e9e6', (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+        solid.box('#c9cfce', b.x, end.y - 0.1, b.z, 2.2, 3, 3.6, end.yaw)
+        for (let d = 0; d < len - 3; d += 7.5) bulbs.push([a.x + way.x * d, a.y + way.y * d + 0.35, a.z + way.z * d])
+      }
+    }
     const mat = new THREE.MeshBasicNodeMaterial()
     mat.colorNode = vec3(0.5).add(vec3(0.9, 2, 2.3).mul(uNight)) as any
     const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.3, 8, 6), mat, bulbs.length)

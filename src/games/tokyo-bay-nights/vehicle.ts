@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu'
-import { LAYER, Physics, RAPIER, STEP, WATER_Y, clamp, damp, groups } from './core'
-import { Batch } from './geo'
+import { attribute, select } from 'three/tsl'
+import { LAYER, Physics, RAPIER, STEP, WATER_Y, clamp, damp, groups, lerp } from './core'
+import { carBody, type CarGeo } from './carbody'
 
 export interface Spec {
   id: string
@@ -18,6 +19,11 @@ export interface Spec {
   taper: number
   paints: string[]
   value: number
+  /** Low nose, wide arches and a sporty wheel design. */
+  sporty?: boolean
+  /** Height of the rear wing above the boot. */
+  wing?: number
+  stripe?: string
 }
 
 export const SPECS: Record<string, Spec> = {
@@ -65,8 +71,8 @@ export const SPECS: Record<string, Spec> = {
       [-2.3, 0.86],
       [-1.3, 0.94],
       [0.95, 0.94],
-      [2.15, 0.78],
-      [2.3, 0.58],
+      [2.1, 0.83],
+      [2.3, 0.7],
     ],
     cabin: [
       [-1.65, 0.9],
@@ -78,6 +84,8 @@ export const SPECS: Record<string, Spec> = {
   },
   coupe: {
     id: 'coupe',
+    sporty: true,
+    wing: 0.09,
     name: 'Tsubame GT',
     L: 4.4,
     W: 1.82,
@@ -106,6 +114,8 @@ export const SPECS: Record<string, Spec> = {
   },
   sport: {
     id: 'sport',
+    sporty: true,
+    wing: 0.12,
     name: 'Hayate R',
     L: 4.4,
     W: 1.94,
@@ -120,9 +130,9 @@ export const SPECS: Record<string, Spec> = {
     body: [
       [-2.2, 0.86],
       [-1.5, 0.88],
-      [0.4, 0.74],
-      [1.9, 0.56],
-      [2.2, 0.4],
+      [0.4, 0.78],
+      [1.5, 0.68],
+      [2.2, 0.45],
     ],
     cabin: [
       [-1.6, 0.84],
@@ -131,6 +141,95 @@ export const SPECS: Record<string, Spec> = {
       [1.15, 0.68],
     ],
     paints: ['#e8a013', '#b32418', '#0f7d83', '#e9ebe8'],
+  },
+  roadster: {
+    id: 'roadster',
+    name: 'Kaze S',
+    L: 3.95,
+    W: 1.74,
+    base: 2.35,
+    r: 0.32,
+    mass: 980,
+    top: 48,
+    acc: 12.5,
+    grip: 2.65,
+    value: 780,
+    taper: 0.24,
+    sporty: true,
+    body: [
+      [-1.98, 0.8],
+      [-1.35, 0.86],
+      [0.35, 0.82],
+      [1.6, 0.68],
+      [1.98, 0.5],
+    ],
+    cabin: [
+      [-1.05, 0.83],
+      [-0.6, 1.17],
+      [-0.1, 1.2],
+      [0.6, 0.8],
+    ],
+    paints: ['#b32418', '#2f6b57', '#e9ebe8', '#3c6fa8'],
+  },
+  muscle: {
+    id: 'muscle',
+    name: 'Oni 390',
+    L: 4.75,
+    W: 1.92,
+    base: 2.8,
+    r: 0.36,
+    mass: 1500,
+    top: 53,
+    acc: 14.5,
+    grip: 2.2,
+    value: 1100,
+    taper: 0.2,
+    sporty: true,
+    stripe: '#f0efe9',
+    body: [
+      [-2.38, 0.92],
+      [-1.6, 0.98],
+      [0.5, 0.94],
+      [2.1, 0.86],
+      [2.38, 0.66],
+    ],
+    cabin: [
+      [-2, 0.93],
+      [-0.85, 1.32],
+      [-0.1, 1.34],
+      [0.65, 0.92],
+    ],
+    paints: ['#1c2a42', '#6d1f1c', '#262a2d', '#c96a1e'],
+  },
+  hyper: {
+    id: 'hyper',
+    name: 'Ryusei X',
+    L: 4.55,
+    W: 2,
+    base: 2.7,
+    r: 0.34,
+    mass: 1180,
+    top: 63,
+    acc: 18,
+    grip: 2.85,
+    value: 2600,
+    taper: 0.3,
+    sporty: true,
+    wing: 0.13,
+    body: [
+      [-2.28, 0.82],
+      [-1.4, 0.86],
+      [0.2, 0.78],
+      [1.4, 0.7],
+      [2.28, 0.48],
+    ],
+    cabin: [
+      [-1.75, 0.84],
+      [-0.45, 1.12],
+      [0.2, 1.13],
+      [1.2, 0.73],
+    ],
+    paints: ['#4fb3b8', '#e0a526', '#e9ebe8', '#5a2f8a'],
   },
   van: {
     id: 'van',
@@ -176,8 +275,8 @@ export const SPECS: Record<string, Spec> = {
       [-2.3, 0.9],
       [-1.4, 0.96],
       [1, 0.96],
-      [2.15, 0.8],
-      [2.3, 0.58],
+      [2.1, 0.85],
+      [2.3, 0.72],
     ],
     cabin: [
       [-1.7, 0.92],
@@ -204,8 +303,8 @@ export const SPECS: Record<string, Spec> = {
       [-2.35, 0.88],
       [-1.35, 0.95],
       [1, 0.95],
-      [2.2, 0.8],
-      [2.35, 0.58],
+      [2.15, 0.85],
+      [2.35, 0.72],
     ],
     cabin: [
       [-1.7, 0.92],
@@ -216,124 +315,22 @@ export const SPECS: Record<string, Spec> = {
     paints: ['#eef0ec'],
   },
 }
-export const TRAFFIC_MIX = ['kei', 'kei', 'kei', 'sedan', 'sedan', 'taxi', 'taxi', 'van', 'coupe', 'sport']
+export const TRAFFIC_MIX = [
+  ...['kei', 'kei', 'kei', 'kei', 'sedan', 'sedan', 'sedan', 'taxi', 'taxi', 'taxi', 'van', 'van'],
+  ...['coupe', 'coupe', 'sport', 'roadster', 'muscle', 'hyper'],
+]
 
-function extrude(points: THREE.Shape, width: number, bevel: number) {
-  const g = new THREE.ExtrudeGeometry(points, {
-    depth: width - bevel * 2,
-    bevelEnabled: true,
-    bevelSize: bevel,
-    bevelThickness: bevel,
-    bevelSegments: 2,
-    curveSegments: 8,
-  })
-  return g.translate(0, 0, -(width / 2 - bevel)).rotateY(-Math.PI / 2)
-}
-
-function squeeze(g: THREE.BufferGeometry, y0: number, y1: number, k: number) {
-  const p = g.attributes.position
-  for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - k * clamp((p.getY(i) - y0) / (y1 - y0), 0, 1)))
-  g.computeVertexNormals()
+const cache = new Map<string, CarGeo>()
+function geometry(s: Spec) {
+  let g = cache.get(s.id)
+  if (!g) cache.set(s.id, (g = carBody(s)))
   return g
 }
 
-interface Geo {
-  paint: THREE.BufferGeometry
-  trim: THREE.BufferGeometry
-  head: THREE.BufferGeometry
-  tail: THREE.BufferGeometry
-  wheel: THREE.BufferGeometry
-}
-const cache = new Map<string, Geo>()
-
-function geometry(s: Spec): Geo {
-  const hit = cache.get(s.id)
-  if (hit) return hit
-  const yb = 0.3
-  const R = s.r + 0.07
-  const shape = new THREE.Shape()
-  shape.moveTo(-s.L / 2, yb + 0.12)
-  s.body.forEach(([z, y]) => shape.lineTo(z, y))
-  shape.lineTo(s.L / 2 - 0.04, yb)
-  for (const z of [s.base / 2, -s.base / 2]) {
-    shape.lineTo(z + R, yb)
-    shape.absarc(z, yb, R, 0, Math.PI, false)
-  }
-  shape.lineTo(-s.L / 2 + 0.05, yb)
-  const cab = new THREE.Shape(s.cabin.map(([z, y]) => new THREE.Vector2(z, y)))
-  const beltY = s.cabin[0][1]
-  const roofY = Math.max(...s.cabin.map((c) => c[1]))
-  const paint = new Batch()
-  paint.add(extrude(shape, s.W, 0.05), '#fff')
-  const rz0 = s.cabin[1][0]
-  const rz1 = s.cabin[2][0]
-  const roofW = (s.W - 0.12) * (1 - s.taper)
-  paint.box('#fff', 0, roofY + 0.06, (rz0 + rz1) / 2, roofW, 0.07, rz1 - rz0 + 0.12)
-  const post = (z0: number, y0: number, z1: number, y1: number) => {
-    const len = Math.hypot(z1 - z0, y1 - y0)
-    for (const side of [-1, 1]) {
-      const g = new THREE.BoxGeometry(0.07, 0.1, len).rotateX(-Math.atan2(y1 - y0, z1 - z0))
-      const xm = ((s.W - 0.12) / 2) * (1 - s.taper / 2) + 0.01
-      paint.add(g, '#fff', side * xm, (y0 + y1) / 2, (z0 + z1) / 2)
-    }
-  }
-  post(s.cabin[3][0], beltY, rz1, roofY)
-  post(s.cabin[0][0], beltY, rz0, roofY)
-  const mid = (rz0 + rz1) / 2 - 0.05
-  post(mid - 0.02, beltY, mid + 0.02, roofY)
-
-  const t = new Batch()
-  t.add(squeeze(extrude(cab, s.W - 0.12, 0.04), beltY, roofY, s.taper), '#141c21')
-  const front = s.L / 2
-  t.box('#1a1f21', 0, 0.42, front - 0.03, s.W - 0.16, 0.2, 0.14)
-  t.box('#1a1f21', 0, 0.42, -front + 0.03, s.W - 0.16, 0.2, 0.14)
-  t.box('#e9e7dd', 0, 0.5, front + 0.05, 0.36, 0.17, 0.02)
-  t.box('#e9e7dd', 0, 0.56, -front - 0.02, 0.36, 0.17, 0.02)
-  t.box('#15191b', 0, 0.3, 0, s.W - 0.2, 0.1, s.L - 0.5)
-  for (const side of [-1, 1])
-    t.box('#22282a', side * (s.W / 2 + 0.07), beltY + 0.08, s.cabin[3][0] - 0.35, 0.18, 0.13, 0.1)
-  if (s.id === 'police') {
-    for (const side of [-1, 1]) t.box('#15191c', side * (s.W / 2 + 0.005), 0.62, 0, 0.02, 0.36, s.base - 2 * R - 0.06)
-    t.box('#15191c', 0, 0.9, 1.65, s.W - 0.3, 0.02, 0.9)
-    t.box('#e9ebe8', 0, roofY + 0.13, -0.3, 1.2, 0.07, 0.26)
-  }
-  if (s.id === 'taxi') t.box('#f6ecc9', 0, roofY + 0.19, -0.25, 0.5, 0.2, 0.2)
-  if (s.id === 'sport' || s.id === 'coupe') {
-    t.box('#1b2022', 0, s.body[0][1] + 0.24, -front + 0.2, s.W - 0.2, 0.05, 0.3)
-    for (const x of [-0.6, 0.6]) t.box('#1b2022', x, s.body[0][1] + 0.12, -front + 0.2, 0.06, 0.24, 0.14)
-  }
-
-  const nose = s.body.at(-1)!
-  const hd = new Batch()
-  const tl = new Batch()
-  for (const x of [-1, 1]) {
-    hd.box('#fff', x * (s.W / 2 - 0.27), nose[1] + 0.07, front - 0.02, 0.38, 0.13, 0.16)
-    tl.box('#fff', x * (s.W / 2 - 0.25), s.body[0][1] - 0.14, -front - 0.02, 0.4, 0.14, 0.1)
-  }
-  const w = new Batch()
-  w.add(new THREE.CylinderGeometry(s.r, s.r, 0.22, 16).rotateZ(Math.PI / 2), '#15181a')
-  w.add(new THREE.CylinderGeometry(s.r * 0.62, s.r * 0.62, 0.235, 10).rotateZ(Math.PI / 2), '#a9b0b1')
-  for (let k = 0; k < 5; k++)
-    w.parts.push(
-      new Batch()
-        .box('#4d5557', 0, 0, 0, 0.245, s.r * 1.1, 0.05)
-        .geometry()
-        .rotateX((k / 5) * Math.PI),
-    )
-  const out = {
-    paint: paint.geometry(),
-    trim: t.geometry(),
-    head: hd.geometry(),
-    tail: tl.geometry(),
-    wheel: w.geometry(),
-  }
-  out.paint.deleteAttribute('color')
-  cache.set(s.id, out)
-  return out
-}
-
-const trimMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.28, metalness: 0.25 })
-const wheelMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.7 })
+const trimMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.3 })
+// The near-black inside the wheel arches must not shine like the glass that shares this material.
+trimMat.roughnessNode = select((attribute('color', 'vec3') as any).x.lessThan(0.0045), 1, 0.2) as any
+const wheelMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.3 })
 export const headMat = new THREE.MeshBasicNodeMaterial({ color: '#fff2d8' })
 export const tailMat = new THREE.MeshBasicNodeMaterial({ color: '#7d1710' })
 const brakeMat = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(3.2, 0.25, 0.12) })
@@ -385,9 +382,20 @@ export class Vehicle {
   flipped = 0
   color: string
   private steerNow = 0
+  private steerWas = 0
   private still = 0
   lastVel = new THREE.Vector3()
-  private wheels: { m: THREE.Mesh; x: number; z: number; y: number; spin: number; front: boolean }[] = []
+  private wheels: {
+    m: THREE.Mesh
+    x: number
+    z: number
+    y: number
+    spin: number
+    wasY: number
+    wasSpin: number
+    len: number
+    front: boolean
+  }[] = []
   private tail: THREE.Mesh
   private bars: THREE.Mesh[] = []
   private paintMat: THREE.MeshStandardNodeMaterial
@@ -446,7 +454,7 @@ export class Vehicle {
       this.body,
     )
     const geo = geometry(s)
-    this.paintMat = new THREE.MeshStandardNodeMaterial({ color: this.color, roughness: 0.32, metalness: 0.28 })
+    this.paintMat = new THREE.MeshStandardNodeMaterial({ color: this.color, roughness: 0.3, metalness: 0.2 })
     const add = (g: THREE.BufferGeometry, mat: THREE.Material, cast = true) => {
       const o = new THREE.Mesh(g, mat)
       o.castShadow = cast
@@ -466,12 +474,15 @@ export class Vehicle {
           z: (front ? 1 : -1) * (s.base / 2),
           y: s.r,
           spin: 0,
+          wasY: s.r,
+          wasSpin: 0,
+          len: s.r + 0.3,
           front,
         })
     if (s.id === 'police')
       for (const side of [-1, 1]) {
         const b = add(barGeo, barOff, false)
-        b.position.set(side * 0.32, roof + 0.23, -0.3)
+        b.position.set(side * 0.32, roof + 0.2, -0.3)
         this.bars.push(b)
       }
     scene.add(this.group)
@@ -523,6 +534,11 @@ export class Vehicle {
     this.prevPos.copy(this.pos)
     this.prevQuat.copy(this.quat)
     this.impact = 0
+    this.steerWas = this.steerNow
+    for (const w of this.wheels) {
+      w.wasY = w.y
+      w.wasSpin = w.spin
+    }
     if (this.body.isSleeping() && this.driver === 'none') return
     this.lastVel.copy(this.vel)
     this.read()
@@ -553,6 +569,8 @@ export class Vehicle {
       const hit = this.phys.cast(ox, oy, oz, -this.up.x, -this.up.y, -this.up.z, max, LAYER.WORLD)
       const toi = hit ? hit.timeOfImpact : max
       w.y = damp(w.y, y0 - toi + s.r, 30, dt)
+      // Easing the spring length turns a kerb's hard edge into a short ramp.
+      w.len = hit ? damp(w.len, toi, 38, dt) : max
       if (!hit) {
         w.spin += (this.speed / s.r) * dt
         continue
@@ -568,7 +586,7 @@ export class Vehicle {
       const pvy = this.vel.y + this.ang.z * rx - this.ang.x * rz
       const pvz = this.vel.z + this.ang.x * ry - this.ang.y * rx
       const vUp = pvx * this.up.x + pvy * this.up.y + pvz * this.up.z
-      const load = clamp(33 * m * (max - toi) - 3 * m * vUp, 0, m * 22)
+      const load = clamp(33 * m * (max - w.len) - 4.3 * m * vUp, 0, m * 22)
 
       const a = w.front ? this.steerNow : 0
       const ca = Math.cos(a),
@@ -646,12 +664,20 @@ export class Vehicle {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
   }
 
-  render(alpha: number, time: number) {
+  render(alpha: number, time: number, eye: THREE.Vector3) {
     this.group.position.lerpVectors(this.prevPos, this.pos, alpha)
     this.group.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha)
+    const geo = geometry(this.spec)
+    const wheel = this.pos.distanceToSquared(eye) > 45 ** 2 ? geo.wheelFar : geo.wheel
     for (const w of this.wheels) {
-      w.m.position.set(w.x, w.y, w.z)
-      w.m.rotation.set(w.spin, w.front ? this.steerNow : 0, 0, 'YXZ')
+      w.m.geometry = wheel
+      w.m.position.set(w.x, lerp(w.wasY, w.y, alpha), w.z)
+      w.m.rotation.set(
+        lerp(w.wasSpin, w.spin, alpha),
+        w.front ? lerp(this.steerWas, this.steerNow, alpha) : 0,
+        0,
+        'YXZ',
+      )
     }
     const braking = this.driver !== 'none' && ((this.throttle < 0 && this.speed > 0.5) || this.handbrake)
     this.tail.material = braking ? brakeMat : tailMat

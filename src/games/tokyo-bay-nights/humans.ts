@@ -100,6 +100,9 @@ export class Human {
   id = nextId++
   pos = new THREE.Vector3()
   vel = new THREE.Vector3()
+  /** Where the last physics step left this person, so frames can be drawn in between. */
+  prev = new THREE.Vector3(0, -99, 0)
+  prevYaw = 0
   yaw = 0
   phase = Math.random() * 6
   gait = 0
@@ -379,6 +382,7 @@ export class HumanRenderer {
   private tex = new THREE.DataTexture(this.data, WIDTH, MAX, THREE.RGBAFormat, THREE.FloatType)
   private near: THREE.Mesh<THREE.InstancedBufferGeometry>
   private far: THREE.Mesh<THREE.InstancedBufferGeometry>
+  private alpha = 1
   private paint = new WeakMap<Look, Float32Array>()
 
   constructor(scene: THREE.Scene) {
@@ -435,7 +439,8 @@ export class HumanRenderer {
     return c
   }
 
-  draw(list: Human[], eye: THREE.Vector3) {
+  draw(list: Human[], eye: THREE.Vector3, alpha = 1) {
+    this.alpha = alpha
     let near = 0
     let far = 0
     for (const h of list) {
@@ -467,10 +472,13 @@ export class HumanRenderer {
     }
 
     const swim = h.pose === 'swim'
-    e.set(h.tilt * -1.5 + (swim ? 1.25 : 0), h.yaw, 0, 'YXZ')
+    const far = h.prev.distanceToSquared(h.pos) > 4
+    const back = far ? 0 : 1 - this.alpha
+    const yaw = h.yaw - wrapAngle(h.yaw - h.prevYaw) * back
+    e.set(h.tilt * -1.5 + (swim ? 1.25 : 0), yaw, 0, 'YXZ')
     const size = h.look.size ?? 1
     base.compose(
-      v.set(h.pos.x, h.pos.y + h.tilt * 0.13 + (swim ? 0.25 : 0), h.pos.z),
+      v.lerpVectors(h.pos, h.prev, back).setY(v.y + h.tilt * 0.13 + (swim ? 0.25 : 0)),
       qa.setFromEuler(e),
       at.set(size, size, size),
     )
