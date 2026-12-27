@@ -5,7 +5,20 @@
 
 The personal site and portfolio of Jalaj Gupta, Lead Software Development Engineer from Bengaluru, India. Live at **[jalaj.fyi](https://jalaj.fyi)**.
 
-Built with [Astro](https://astro.build), [Tailwind CSS](https://tailwindcss.com) v4 and Markdown content collections. Search is [Pagefind](https://pagefind.app). It is hosted on Cloudflare Workers (static assets) and deployed from GitHub Actions.
+Built with [Astro](https://astro.build), [Tailwind CSS](https://tailwindcss.com) v4 and Markdown content collections. Search is [Pagefind](https://pagefind.app). The site also includes [Tokyo Bay Nights](https://jalaj.fyi/tokyo-bay-nights/), an open-world driving game made with [Three.js](https://threejs.org) and [Rapier](https://rapier.rs). It is all hosted on Cloudflare Workers (static assets) and deployed from GitHub Actions.
+
+## Tokyo Bay Nights
+
+[![A red sports car on a wet Tokyo street at night, with the title Tokyo Bay Nights](public/tokyo-bay-nights.jpg)](https://jalaj.fyi/tokyo-bay-nights/)
+
+An open-world driving game set in an invented Tokyo bayside city. **[Play it in your browser](https://jalaj.fyi/tokyo-bay-nights/)**; there is nothing to install.
+
+- **To do:** twelve story jobs, taxi fares, street races on the expressway, drifting, train rides, a tuning garage, photo mode and 30 hidden daruma.
+- **Controls:** WASD to move and drive, F to get in or out, Space to jump or brake, E for jobs and shops, Esc to pause and see the rest. Gamepads and touch screens work too.
+- **How it is made:** Three.js with its WebGPU renderer (WebGL 2 where WebGPU is missing) and Rapier physics in WebAssembly. The city, cars, people, music and sound are all generated in code, with no model or audio files.
+- **Where it lives:** the code is in `src/games/tokyo-bay-nights/` and the page is `src/pages/tokyo-bay-nights.astro`. In `npm run dev`, `window.game` is there for debugging.
+
+The story behind it is in [this post](https://jalaj.fyi/blog/an-open-world-driving-game-in-a-browser-tab/).
 
 ## What's in it
 
@@ -44,7 +57,7 @@ If code blocks look unstyled after changing the Expressive Code settings in `ast
 
 ## Security headers
 
-`public/_headers` sets a Content-Security-Policy, `X-Content-Type-Options`, frame, referrer, permissions and HSTS headers on every file. The CSP allows only this site's own scripts, styles, fonts, images and `fetch` calls (plus inline scripts, which Astro and the theme switch need, WebAssembly for search, and the Cloudflare Web Analytics beacon from `static.cloudflareinsights.com`, which reports to `cloudflareinsights.com`). The beacon is only in built pages and sets no cookies. If you add anything from another domain (analytics, an embed), add its origin to the matching directive there.
+`public/_headers` sets a Content-Security-Policy, `X-Content-Type-Options`, frame, referrer, permissions and HSTS headers on every file. The CSP allows only this site's own scripts, styles, fonts, images and `fetch` calls (plus inline scripts, which Astro and the theme switch need, WebAssembly for search and the game's physics, and the Cloudflare Web Analytics beacon from `static.cloudflareinsights.com`, which reports to `cloudflareinsights.com`). The beacon is only in built pages and sets no cookies. If you add anything from another domain (analytics, an embed), add its origin to the matching directive there.
 
 ## Tooling
 
@@ -72,8 +85,9 @@ src/
   components/   Header, Footer, Chars (squishy text), Preloader, Blob, ...
   content/blog/ Markdown posts
   data/         site and projects data
+  games/        Tokyo Bay Nights
   layouts/      Base.astro (head, theme script, shared scripts)
-  pages/        index, projects, search, 404, blog/, tags/, rss.xml
+  pages/        index, projects, search, tokyo-bay-nights, 404, blog/, tags/, rss.xml
   styles/       global.css (Tailwind v4 theme tokens, keyframes)
 public/         favicon.svg, favicon.png, apple-touch-icon.png
 wrangler.jsonc  Worker config and the jalaj.fyi custom domains
