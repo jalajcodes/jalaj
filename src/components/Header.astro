@@ -111,8 +111,6 @@ const path = Astro.url.pathname
         e.detail > 0)
     if (!onBtn) return
     if (!reduce) {
-      btn.classList.add('spin')
-      setTimeout(() => btn.classList.remove('spin'), 520)
       const now = Date.now()
       flips = [...flips.filter((t) => now - t < 3000), now]
       if (flips.length >= 5) {
