@@ -47,7 +47,7 @@ I use a simple 2×2:
 | **Input is structured** | Script | Script with one agent step |
 | **Input is unstructured** | Script with one agent step | Agent |
 
-Most real-world cases land in the middle: a script with one or two agent steps. Our delivery flow is exactly this. The pipeline (ticket, code, review, test, deploy) is a deterministic sequence. But within each step, an agent handles the ambiguous part: "Does this code look correct?" "Did the tests cover the edge cases?" "Is this PR ready to merge?"
+Most real-world cases land in the middle: a script with one or two agent steps. Our delivery flow is exactly this. The pipeline (issue, explore, code, critique, pull request) is a deterministic sequence. But within each step, an agent handles the ambiguous part: "Where does this change belong?" "Does this code look correct?" "Is this PR ready for a person to review?"
 
 The script orchestrates. The agent decides.
 

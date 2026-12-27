@@ -1,67 +1,102 @@
 ---
 import Base from '../layouts/Base.astro'
 import Chars from '../components/Chars.astro'
+import HeroShip from '../components/HeroShip.astro'
 import ProjectCard from '../components/ProjectCard.astro'
-import PostList from '../components/PostList.astro'
+import SectionHead from '../components/SectionHead.astro'
 import WorkDiagram from '../components/WorkDiagram.astro'
 import { PROJECTS } from '../data/projects'
-import { HEADLINE_SKILLS, PROOF, SOCIALS } from '../data/site'
+import { BRINGS, HEADLINE_SKILLS, PROOF, SKILLS, SOCIALS, STATUS } from '../data/site'
 import { WORK } from '../data/work'
-import { getPosts } from '../lib'
+import { fmtDate, getPosts, readingTime } from '../lib'
 import { graph, person, website } from '../seo'
 
-const posts = (await getPosts()).slice(0, 3)
+const allPosts = await getPosts()
+const posts = allPosts.slice(0, 3)
 const featured = PROJECTS.filter((p) => p.featured)
-const [lead, ...rest] = featured
+const ROLES = ['lead engineer', 'fullstack, front to infra', 'AI-first', 'maker of PostDaily', 'maker of devsweep']
+// Room for the longest role plus the caret, so the prompt stays put while the words type out.
+const roleWidth = Math.max(...ROLES.map((r) => r.length)) + 2
+const third = Math.ceil(SKILLS.length / 3)
+const skillRows = [0, 1, 2].map((i) => SKILLS.slice(i * third, (i + 1) * third))
+const tilts = ['-1.5deg', '1deg', '-0.6deg']
 ---
 
-<Base jsonLd={graph(website(), person())}>
-  <section class="pb-16 sm:pb-24">
-    <p class="rise font-mono text-sm text-brand" style="--d:0ms">
-      Lead Software Development Engineer · Bengaluru, India
-    </p>
-    <h1 class="mt-5 font-display leading-[0.95] text-[clamp(3.4rem,13vw,9rem)]">
-      <Chars text="Hey, I'm" />
-      <br />
-      <Chars text="Jalaj." delay={200} class="text-brand" />
-    </h1>
-    <p class="rise mt-8 max-w-2xl text-lg text-muted sm:text-xl" style="--d:500ms">
-      I lead engineering across the whole stack and build AI agents that take work from ticket to production. Five years
-      of shipping, most recently on AWS with Amazon Bedrock AgentCore. I'm looking for a full-time remote lead role, and
-      I'm open to freelance and other roles too.
-    </p>
-    <div class="rise mt-9 flex flex-wrap gap-4 font-mono text-sm" style="--d:650ms">
-      <a
-        href="/about#contact"
-        class="group inline-flex items-center gap-2 rounded-full bg-brand px-6 py-3 text-brand-ink font-medium transition-transform hover:-translate-y-0.5"
-      >
-        Get in touch <span class="transition-transform duration-300 group-hover:translate-x-1.5">→</span>
-      </a>
-      <a
-        href="/resume"
-        class="inline-flex items-center gap-2 rounded-full border border-line px-6 py-3 transition-colors hover:border-brand hover:text-brand"
-      >
-        View resume
-      </a>
-      <a href="#work" class="sweep inline-flex items-center px-2 py-3 text-muted hover:text-fg">
-        See my work ↓
-      </a>
-    </div>
-    <dl class="rise mt-12 grid max-w-3xl grid-cols-2 gap-x-6 gap-y-6 sm:grid-cols-4" style="--d:800ms">
-      {PROOF.map((x) => (
-        <div>
-          <dt class="font-display text-4xl text-brand sm:text-5xl">{x.n}</dt>
-          <dd class="mt-1 font-mono text-xs text-muted">{x.label}</dd>
+<Base bleed jsonLd={graph(website(), person())}>
+  <div id="progress" class="fixed top-0 left-0 z-50 h-0.5 w-full origin-left scale-x-0 bg-brand"></div>
+
+  <section class="relative flex min-h-[calc(100svh-4rem)] flex-col overflow-hidden">
+    <div class="hero-grid absolute inset-0 -z-10" aria-hidden="true"></div>
+    <div class="wrap flex w-full flex-1 flex-col justify-between gap-12 pt-10 pb-8">
+      <div class="label rise flex flex-wrap justify-between gap-x-6 gap-y-2" style="--d:0ms">
+        <p>Lead Software Engineer</p>
+        <p class="flex items-center gap-2.5">
+          <span class="pulse-dot"></span>
+          {STATUS}
+        </p>
+      </div>
+
+      <div class="grid items-center gap-x-8 gap-y-10 md:grid-cols-[auto_1fr]">
+        <h1 class="font-display text-[clamp(4.6rem,17vw,12.5rem)] leading-[0.86] uppercase">
+          <Chars text="Jalaj" class="block" />
+          <Chars text="Gupta" delay={160} class="outline-text block [--stroke:var(--fg)]" />
+        </h1>
+        <div class="rise flex items-center gap-8 md:flex-col md:items-end" style="--d:450ms">
+          <div class="shrink-0 md:self-center">
+            <HeroShip />
+          </div>
+          <p class="max-w-xs font-serif text-2xl leading-[1.1] italic sm:text-4xl">
+            builds web and mobile apps, and the systems behind them.
+          </p>
         </div>
-      ))}
-    </dl>
+      </div>
+
+      <div class="rise flex flex-wrap items-end justify-between gap-x-10 gap-y-8" style="--d:650ms">
+        <div class="max-w-lg">
+          <p class="text-lg leading-relaxed text-muted">
+            I lead engineering across the whole stack: React on the front, Node and APIs on the back, AWS underneath.
+            Five years of shipping so far. I'm looking for a full-time remote lead role, and I'm open to freelance too.
+          </p>
+          <div class="mt-6 flex flex-wrap gap-3 text-sm">
+            <a
+              href="#contact"
+              class="rounded-full bg-fg px-6 py-3 font-medium text-bg transition-transform hover:-translate-y-0.5"
+            >
+              Get in touch →
+            </a>
+            <a
+              href="/resume"
+              class="rounded-full border border-line px-6 py-3 transition-colors hover:border-brand hover:text-brand"
+            >
+              View resume
+            </a>
+          </div>
+        </div>
+        <div class="font-mono text-sm md:w-80">
+          <p aria-hidden="true">
+            <span class="mr-2 text-brand">$</span>
+            <span class="mr-2 text-muted">whoami</span>
+            <span class="inline-block" style={`min-width:${roleWidth}ch`}>
+              <span id="whoami" data-live data-words={JSON.stringify(ROLES)}>
+                {ROLES[0]}
+              </span>
+              <span class="caret"></span>
+            </span>
+          </p>
+          <p class="sr-only">Currently: {ROLES.join(', ')}.</p>
+          <p class="label mt-3">
+            Bengaluru, India <span data-clock data-live class="ml-2 tabular-nums"></span>
+          </p>
+        </div>
+      </div>
+    </div>
   </section>
 
-  <div class="-mx-5 overflow-hidden border-y border-line py-4" aria-hidden="true">
-    <div class="marquee font-display text-2xl text-muted">
+  <div class="overflow-hidden border-y border-line py-4" aria-hidden="true">
+    <div class="marquee label !text-sm">
       {[0, 1].map(() => (
         <ul class="flex shrink-0 items-center">
-          {HEADLINE_SKILLS.map((s) => (
+          {[STATUS, ...HEADLINE_SKILLS].map((s) => (
             <li class="px-6">
               {s}
               <span class="ml-12 text-brand">✦</span>
@@ -72,164 +107,374 @@ const [lead, ...rest] = featured
     </div>
   </div>
 
-  <section id="work" class="mt-20 scroll-mt-24">
-    <div class="mb-8" data-reveal>
-      <h2 class="font-display text-4xl sm:text-5xl">
-        <Chars text="Work" />
-      </h2>
-      <p class="mt-3 max-w-2xl text-muted">What I have built and shipped, and what changed because of it.</p>
+  <section
+    id="about"
+    data-pagefind-body
+    data-pagefind-meta="title:About Jalaj Gupta"
+    class="wrap scroll-mt-16 py-24 md:py-36"
+  >
+    <SectionHead n="01" name="About" note="Idea to live" />
+    <div class="mt-14 grid gap-14 md:grid-cols-[1.7fr_1fr]">
+      <div>
+        <h2 class="font-display text-4xl leading-[1.02] sm:text-6xl" data-reveal>
+          I like the whole journey: a rough idea, a working product, and the moment it goes{' '}
+          <span class="font-serif font-normal tracking-normal text-brand italic">live.</span>
+        </h2>
+        <div class="mt-10 max-w-xl space-y-6 text-lg leading-relaxed">
+          <p data-light>
+            At HabitNu I lead across the stack and look after many of the company's crucial systems. I've connected
+            smart scales to the app, shipped an AI meal planner, run the billing product, and built an agent flow that
+            turns an issue into a pull request, which halved our time from ticket to production.
+          </p>
+          <p data-light>
+            Before that I spent two years at GreatLearning, on a system used by more than two million people. I added
+            Google sign-up, took page speed scores from 50 to 95+, and moved crucial APIs from Ruby to Node.
+          </p>
+          <p data-light>
+            Outside work I build and run PostDaily and devsweep, and I write about what I learn, including the parts I
+            got wrong.
+          </p>
+          <p data-light>
+            This site is my playground. It started on Gatsby, I rebuilt it with Astro in late 2026, and the squishy
+            letters came along from the first version. Hover or tap my name at the top to see them.
+          </p>
+        </div>
+      </div>
+      <dl class="self-end border-t border-line" data-reveal>
+        {[
+          ['Based in', 'Bengaluru, India'],
+          ['Now', 'Lead engineer at HabitNu'],
+          ['Before', "GreatLearning (Byju's)"],
+          ['Building', 'PostDaily'],
+          ['Looking for', 'A full-time remote lead role'],
+        ].map(([k, v]) => (
+          <div class="border-b border-line py-4">
+            <dt class="label">{k}</dt>
+            <dd class="mt-1">{v}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
-    <div class="grid gap-5 sm:grid-cols-2">
-      {WORK.map((w, i) => (
-        <article
-          data-reveal
-          style={`--d:${i * 70}ms`}
-          class="spot flex flex-col rounded-2xl border border-line bg-soft/60 p-6 sm:p-7"
-        >
-          <p class="font-mono text-xs text-muted">
-            {w.org} · {w.when}
-          </p>
-          <h3 class="mt-2 font-display text-2xl leading-tight">{w.title}</h3>
-          <p class="mt-3 text-sm text-muted">
-            <span class="text-fg">Problem.</span> {w.problem}
-          </p>
-          <p class="mt-2 text-sm text-muted">
-            <span class="text-fg">What I did.</span> {w.did}
-          </p>
-          <p class="mt-2 text-sm">
-            <span class="text-brand">Result.</span> {w.result}
-          </p>
-          {w.highlights && (
-            <ul class="mt-3 flex flex-wrap gap-1.5">
-              {w.highlights.map((h) => (
-                <li class="rounded-full bg-brand/10 px-2.5 py-0.5 font-mono text-xs text-brand">{h}</li>
+
+    <dl class="mt-24 grid grid-cols-2 border-t border-line md:grid-cols-4">
+      {PROOF.map((x) => (
+        <div class="border-line py-7 pr-4 odd:border-r even:pl-6 md:border-r md:pl-6 md:first:pl-0 md:last:border-r-0">
+          <dt class="font-display text-5xl tabular-nums sm:text-6xl" data-count>
+            {x.n}
+          </dt>
+          <dd class="mt-3 max-w-[11rem] text-sm text-muted">{x.label}</dd>
+        </div>
+      ))}
+    </dl>
+  </section>
+
+  <section id="work" class="wrap scroll-mt-16 pb-24 md:pb-36">
+    <SectionHead n="02" name="Work" note="2021 to now" />
+    <h2 class="mt-12 font-display text-5xl leading-none sm:text-7xl" data-reveal>
+      What changed because of it.
+    </h2>
+    <div class="mt-14">
+      {WORK.map((w) => (
+        <article class="grid gap-x-10 gap-y-6 border-t border-line py-10 lg:grid-cols-[1fr_1.35fr_0.95fr]" data-reveal>
+          <div>
+            <p class="label">
+              {w.org} · {w.when}
+            </p>
+            <h3 class="mt-3 font-display text-3xl leading-[1.05]">{w.title}</h3>
+          </div>
+          <div class="space-y-4 text-muted">
+            <p>{w.problem}</p>
+            <p>{w.did}</p>
+            <p class="text-lg text-fg">{w.result}</p>
+            {w.next && <p class="text-sm">{w.next}</p>}
+            {w.href && (
+              <a class="sweep inline-block text-brand" href={w.href}>
+                {w.hrefLabel} →
+              </a>
+            )}
+          </div>
+          <div>
+            {w.diagram && <WorkDiagram type={w.diagram} />}
+            <ul class="mt-5 flex flex-wrap gap-2">
+              {w.stack.map((t) => (
+                <li class="chip">{t}</li>
               ))}
             </ul>
-          )}
-          {w.diagram && (
-            <div class="mt-4 rounded-lg border border-line/50 bg-bg/50 px-3 py-3">
-              <WorkDiagram type={w.diagram} />
-            </div>
-          )}
-          <ul class="mt-4 flex flex-wrap gap-2">
-            {w.stack.map((t) => (
-              <li class="rounded-full border border-line px-2.5 py-0.5 font-mono text-xs text-muted">{t}</li>
-            ))}
-          </ul>
-          {w.href && (
-            <a class="sweep mt-auto self-start pt-5 font-mono text-sm text-brand" href={w.href}>
-              {w.hrefLabel} →
-            </a>
-          )}
+          </div>
         </article>
       ))}
     </div>
   </section>
 
-  <section class="mt-24" data-reveal>
-    <h2 class="font-display text-4xl sm:text-5xl">
-      <Chars text="What I bring" />
+  <section id="projects" class="wrap scroll-mt-16 pb-24 md:pb-36">
+    <SectionHead n="03" name="Side projects" note="After hours" />
+    <h2 class="mt-12 font-display text-5xl leading-none sm:text-7xl" data-reveal>
+      Built because I <span class="font-serif font-normal tracking-normal text-brand italic">needed them.</span>
     </h2>
-    <p class="mt-3 max-w-2xl text-muted">Beyond the projects — what a team gets when I join.</p>
-    <ul class="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {[
-        {
-          icon: '🏗️',
-          title: 'End-to-end ownership',
-          desc: 'I take a feature from design through backend, frontend, infrastructure and monitoring — no handoffs needed.',
-        },
-        {
-          icon: '🤖',
-          title: 'AI in production',
-          desc: 'I build agent workflows, RAG pipelines and LLM integrations that ship to real users, not just demos.',
-        },
-        {
-          icon: '☁️',
-          title: 'Cloud infrastructure',
-          desc: 'AWS, Terraform, CI/CD pipelines. I deploy and scale what I build — ECS, Lambda, D1, Workers, the lot.',
-        },
-        {
-          icon: '🔍',
-          title: 'Quality & observability',
-          desc: 'Error tracking, structured logging, alerting. I set up the systems that catch problems before users do.',
-        },
-        {
-          icon: '👥',
-          title: 'Team multiplier',
-          desc: 'Code reviews, pair programming, hiring interviews, onboarding docs. I make the people around me faster.',
-        },
-        {
-          icon: '🚀',
-          title: 'Fast, iterative shipping',
-          desc: 'Small PRs, feature flags, quick feedback loops. I ship often and course-correct from real data.',
-        },
-      ].map((item) => (
-        <li class="rounded-xl border border-line bg-soft/60 p-5">
-          <span class="text-2xl" role="img" aria-label={item.title}>
-            {item.icon}
-          </span>
-          <h3 class="mt-2 font-display text-lg">{item.title}</h3>
-          <p class="mt-1 text-sm text-muted">{item.desc}</p>
-        </li>
+    <div class="mt-14 grid gap-5 md:grid-cols-2">
+      {featured.map((p, i) => (
+        <ProjectCard project={p} wide={i === 0} />
       ))}
-    </ul>
-  </section>
-
-  <section class="mt-24">
-    <div class="mb-8 flex items-end justify-between" data-reveal>
-      <h2 class="font-display text-4xl sm:text-5xl">
-        <Chars text="Side projects" />
-      </h2>
-      <a href="/projects" class="sweep font-mono text-sm text-muted hover:text-fg">
-        All projects →
+      <a
+        href="/projects"
+        class="group flex min-h-56 flex-col justify-between rounded-2xl border border-line bg-brand p-6 text-brand-ink sm:p-8"
+        data-reveal
+      >
+        <span class="font-display text-7xl leading-none">{PROJECTS.length}</span>
+        <span class="flex justify-between text-lg font-medium">
+          See every project <span class="transition-transform duration-300 group-hover:translate-x-1.5">→</span>
+        </span>
       </a>
     </div>
-    <div class="grid gap-5 sm:grid-cols-2">
-      <ProjectCard project={lead} big />
-      {rest.map((p, i) => (
-        <ProjectCard project={p} delay={(i + 1) * 80} />
+  </section>
+
+  <section id="writing" class="paper scroll-mt-16">
+    <div class="wrap py-24 md:py-36">
+      <SectionHead n="04" name="Writing" note={`${allPosts.length} posts`} />
+      <h2 class="mt-12 font-display text-5xl leading-none sm:text-7xl" data-reveal>
+        Notes from <span class="font-serif font-normal tracking-normal italic">the build.</span>
+      </h2>
+      <ul class="mt-14 grid gap-8 md:grid-cols-3">
+        {posts.map((p, i) => (
+          <li data-reveal style={`--d:${i * 80}ms`}>
+            <a href={`/blog/${p.id}`} class="index-card flex h-full min-h-80 flex-col p-6" style={`--tilt:${tilts[i]}`}>
+              <span class="label flex justify-between gap-3">
+                <span>{fmtDate(p.data.date)}</span>
+                <span>{readingTime(p.body)} min</span>
+              </span>
+              <span class="mt-7 font-serif text-3xl leading-[1.08] italic">{p.data.title}</span>
+              <span class="mt-4 mb-6 text-sm leading-relaxed text-muted">{p.data.description}</span>
+              <span class="mt-auto text-sm font-medium text-brand">Read the post →</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      <a href="/blog" class="sweep mt-12 inline-block">
+        All {allPosts.length} posts →
+      </a>
+    </div>
+  </section>
+
+  <section id="brings" class="scroll-mt-16 bg-soft">
+    <div class="strip-stick flex flex-col justify-center gap-10 overflow-hidden py-20">
+      <div class="wrap w-full">
+        <SectionHead n="05" name="What I bring" note="Six things" />
+        <h2 class="mt-10 font-display text-5xl leading-none sm:text-6xl">What a team gets when I join.</h2>
+      </div>
+      <div class="strip-view" tabindex="0" role="region" aria-label="What I bring">
+        <ul class="flex w-max gap-5 px-5 sm:px-8 xl:px-[max(2rem,calc((100vw-72rem)/2+2rem))]">
+          {BRINGS.map((b, i) => (
+            <li class="flex h-80 w-72 flex-col justify-between rounded-2xl border border-line bg-bg p-7 sm:w-96">
+              <span class="font-display text-6xl text-brand">0{i + 1}</span>
+              <div>
+                <h3 class="font-display text-2xl">{b.title}</h3>
+                <p class="mt-3 text-sm leading-relaxed text-muted">{b.desc}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="toolkit" class="scroll-mt-16 overflow-hidden py-24 md:py-36">
+    <div class="wrap">
+      <SectionHead n="06" name="Toolkit" note="What I reach for" />
+      <h2 class="sr-only">Toolkit</h2>
+      <p class="sr-only">{SKILLS.join(', ')}</p>
+    </div>
+    <div class="mt-12 space-y-3" aria-hidden="true">
+      {skillRows.map((row, r) => (
+        <div class:list={['marquee', r % 2 && 'marquee-rev']}>
+          {[0, 1, 2, 3].map(() => (
+            <ul class="flex shrink-0 gap-3 pr-3">
+              {row.map((s) => (
+                <li class="rounded-full border border-line px-6 py-3 font-display text-2xl whitespace-nowrap transition-colors hover:border-brand hover:text-brand sm:text-3xl">
+                  {s}
+                </li>
+              ))}
+            </ul>
+          ))}
+        </div>
       ))}
     </div>
   </section>
 
-  <section class="mt-24">
-    <div class="mb-8 flex items-end justify-between" data-reveal>
-      <h2 class="font-display text-4xl sm:text-5xl">
-        <Chars text="Latest writing" />
+  <section id="talk" class="wrap scroll-mt-16 pb-24 md:pb-36">
+    <SectionHead n="07" name="Contact" note={STATUS} />
+    <div id="contact" class="mt-14 scroll-mt-28">
+      <h2 class="max-w-4xl font-display text-6xl leading-[0.95] sm:text-8xl">
+        Got something to <span class="font-serif font-normal tracking-normal text-brand italic">ship?</span>
       </h2>
-      <a href="/blog" class="sweep font-mono text-sm text-muted hover:text-fg">
-        All posts →
-      </a>
+      <p class="mt-8 max-w-xl text-lg text-muted">
+        Looking for a full-time remote lead role. Open to freelance and other roles.
+      </p>
+      <p id="email-text" class="mt-8 font-display text-[clamp(1.4rem,5.5vw,3.25rem)] leading-tight">
+        jalaj799 [at] gmail.com
+      </p>
+      <div class="mt-8 flex flex-wrap items-center gap-3 text-sm">
+        <button
+          type="button"
+          id="email-copy"
+          class="cursor-pointer rounded-full bg-fg px-6 py-3 font-medium text-bg transition-transform hover:-translate-y-0.5"
+        >
+          Copy email
+        </button>
+        <a
+          class="rounded-full border border-line px-6 py-3 transition-colors hover:border-brand hover:text-brand"
+          href="/resume"
+        >
+          View resume
+        </a>
+        <span id="email-note" class="text-brand" role="status"></span>
+      </div>
     </div>
-    <PostList posts={posts} />
-  </section>
-
-  <section class="mt-24 rounded-3xl border border-line bg-soft/60 p-8 sm:p-12" data-reveal>
-    <h2 class="font-display text-4xl sm:text-6xl leading-none">
-      <Chars text="Let's talk." />
-    </h2>
-    <p class="mt-4 max-w-lg text-muted">
-      I'm looking for a full-time remote lead role, and I'm open to freelance and other roles. The quickest way to reach
-      me is a message on LinkedIn or X, or the email on my{' '}
-      <a class="sweep text-brand" href="/about#contact">
-        About page
-      </a>
-      . My code lives on GitHub.
-    </p>
-    <ul class="mt-8 grid gap-3 font-mono text-sm sm:grid-cols-2">
+    <ul class="mt-16 grid border-t border-line sm:grid-cols-2 sm:gap-x-10">
       {SOCIALS.map((s) => (
-        <li>
-          <a
-            href={s.href}
-            target="_blank"
-            rel="me noopener noreferrer"
-            class="group spot flex items-center justify-between rounded-xl border border-line bg-bg px-5 py-4 transition-colors hover:border-brand"
-          >
-            <span>{s.name}</span>
-            <span class="text-muted group-hover:text-brand">{s.handle} ↗</span>
+        <li class="border-b border-line">
+          <a class="group flex justify-between py-5 transition-colors hover:text-brand" href={s.href} rel="me">
+            <span class="font-display text-2xl">{s.name}</span>
+            <span class="self-center text-sm text-muted group-hover:text-brand">{s.handle} ↗</span>
           </a>
         </li>
       ))}
     </ul>
   </section>
 </Base>
+<script>
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  const clock = document.querySelector<HTMLElement>('[data-clock]')
+  if (clock) {
+    const fmt = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'Asia/Kolkata' })
+    const tick = () => (clock.textContent = `${fmt.format(new Date())} IST`)
+    tick()
+    setInterval(tick, 1000)
+  }
+
+  const who = document.getElementById('whoami')
+  if (who && !reduce) {
+    const words: string[] = JSON.parse(who.dataset.words ?? '[]')
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+    const type = async () => {
+      for (let i = 0; ; i = (i + 1) % words.length) {
+        const word = words[i]
+        for (let n = 1; n <= word.length; n++) {
+          who.textContent = word.slice(0, n)
+          await wait(55)
+        }
+        await wait(1800)
+        for (let n = word.length; n >= 0; n--) {
+          who.textContent = word.slice(0, n)
+          await wait(25)
+        }
+      }
+    }
+    type()
+  }
+
+  if (!reduce) {
+    // Proof numbers count up, keeping whatever surrounds the digits ("2M+", "75%").
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (!e.isIntersecting) return
+          io.unobserve(e.target)
+          const final = (e.target.textContent ?? '').trim()
+          const to = parseInt(final, 10)
+          const t0 = performance.now()
+          const tick = (t: number) => {
+            const p = Math.min(1, (t - t0) / 1100)
+            e.target.textContent = final.replace(/\d+/, String(Math.round(to * (1 - (1 - p) ** 3))))
+            if (p < 1) requestAnimationFrame(tick)
+          }
+          requestAnimationFrame(tick)
+        }),
+      { threshold: 0.6 },
+    )
+    document.querySelectorAll('[data-count]').forEach((el) => io.observe(el))
+
+    // Paragraphs light up word by word as they are scrolled through.
+    let words: HTMLElement[] = []
+    document.querySelectorAll<HTMLElement>('[data-light]').forEach((p) => {
+      const parts = (p.textContent ?? '').trim().split(/\s+/)
+      p.replaceChildren(
+        ...parts.flatMap((w) => {
+          const s = document.createElement('span')
+          s.className = 'lit dim'
+          s.textContent = w
+          words.push(s)
+          return [s, ' ']
+        }),
+      )
+    })
+
+    // The card strip pins and turns vertical scrolling into sideways movement. Touch screens swipe it instead, and so
+    // do windows too short to show the whole strip.
+    const strip = document.getElementById('brings')
+    const view = strip?.querySelector<HTMLElement>('.strip-view')
+    const list = view?.querySelector<HTMLElement>('ul')
+    const stick = strip?.querySelector<HTMLElement>('.strip-stick')
+    let travel = 0
+    const measure = () => {
+      if (!strip || !view || !list || !stick) return
+      strip.classList.remove('pinned')
+      strip.style.height = ''
+      list.style.transform = ''
+      travel = 0
+      if (!matchMedia('(pointer: fine) and (min-width: 768px)').matches || stick.offsetHeight > innerHeight - 64) return
+      travel = Math.max(0, list.offsetWidth - view.clientWidth)
+      if (!travel) return
+      view.scrollLeft = 0
+      strip.classList.add('pinned')
+      strip.style.height = `${stick.offsetHeight + travel}px`
+    }
+
+    let queued = false
+    const update = () => {
+      queued = false
+      if (words.length) {
+        const line = innerHeight * 0.72
+        words = words.filter((w) => {
+          const lit = w.getBoundingClientRect().top < line
+          if (lit) w.classList.remove('dim')
+          return !lit
+        })
+      }
+      if (travel && strip && list) {
+        const x = Math.min(travel, Math.max(0, 64 - strip.getBoundingClientRect().top))
+        list.style.transform = `translate3d(${-x}px, 0, 0)`
+      }
+    }
+    const queue = () => {
+      if (queued) return
+      queued = true
+      requestAnimationFrame(update)
+    }
+    addEventListener('scroll', queue, { passive: true })
+    addEventListener('resize', () => {
+      measure()
+      queue()
+    })
+    measure()
+    update()
+  }
+</script>
+
+<script>
+  // The address is shown as "name [at] domain" and is only turned into a real address when copied, so there is no
+  // mailto link or plain address in the page for scrapers to collect.
+  const btn = document.getElementById('email-copy')
+  const note = document.getElementById('email-note')
+  btn?.addEventListener('click', async () => {
+    const text = document.getElementById('email-text')?.textContent ?? ''
+    const address = text.replace(/\s*\[at\]\s*/, '@').trim()
+    try {
+      await navigator.clipboard.writeText(address)
+      if (note) note.textContent = 'Copied.'
+    } catch {
+      if (note) note.textContent = 'Copy it from above.'
+    }
+    setTimeout(() => note && (note.textContent = ''), 2500)
+  })
+</script>

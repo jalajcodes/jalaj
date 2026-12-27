@@ -1,10 +1,10 @@
 // The resume page. Taken from Jalaj's PDF resume plus what has happened since (AI agents work, PostDaily, this site).
 // Edit here and bump `updated`.
 export const RESUME = {
-  updated: '2026-11-28',
+  updated: '2026-12-27',
   title: 'Lead Software Development Engineer · AI-first fullstack',
   profile:
-    'Lead software engineer in Bengaluru, India who builds AI agents and the products around them end to end: React on the front, Node and APIs on the back, shipped on AWS and Cloudflare. Passionate about open source, project architecture and user experience.',
+    'Lead software engineer in Bengaluru, India working across the whole stack: React on the front, Node and APIs on the back, shipped on AWS and Cloudflare. Recent work includes AI features and agent workflows. Passionate about open source, project architecture and user experience.',
   available: 'Looking for a full-time remote lead role; open to freelance and other roles.',
   skills: [
     {
@@ -31,7 +31,8 @@ export const RESUME = {
       when: 'September 2023 to present (Lead since 2025)',
       points: [
         'Lead engineer working across the whole stack, responsible for many of the company’s crucial systems.',
-        'Built an autonomous agent flow for the full software delivery lifecycle, from ticket to production, on Amazon Bedrock AgentCore, cutting delivery time by half.',
+        'Built an agent-assisted flow on Amazon Bedrock AgentCore that turns an issue into a pull request for a person to review, cutting the time from ticket to production by half.',
+        'Currently building a QA agent that tests changes on separate infrastructure, and separate infrastructure deployments for all apps.',
         'Integrated Bluetooth and Wi-Fi smart scales with the app, giving users a full body composition analysis.',
         'Deployed full applications on AWS using Terraform, built to handle users at scale.',
         'Used AI and LLMs to create a full-fledged meal planner application.',
@@ -47,7 +48,7 @@ export const RESUME = {
       org: 'GreatLearning (Byju’s)',
       when: 'August 2021 to September 2023',
       points: [
-        'Implemented Google sign-up across applications, which has a 75% conversion rate and 15k monthly new users.',
+        'Implemented Google sign-up across applications, which increased sign-ups by 75% and brought in 15k new users a month.',
         'Improved page speed scores from 50 to 95+ on desktop and made the majority of pages pass Core Web Vitals.',
         'Built an internal audit tool from scratch to production, reducing customer escalations by 33%.',
         'Migrated crucial APIs from Ruby to Node and heavily refactored the code to support all mobile and web services.',

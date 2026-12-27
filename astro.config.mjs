@@ -29,6 +29,21 @@ export default defineConfig({
       },
     },
     {
+      name: 'Instrument Serif',
+      cssVariable: '--font-instrument',
+      provider: fontProviders.local(),
+      fallbacks: ['ui-serif', 'Georgia', 'serif'],
+      options: {
+        variants: [
+          {
+            weight: 400,
+            style: 'italic',
+            src: ['./node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2'],
+          },
+        ],
+      },
+    },
+    {
       name: 'Inter',
       cssVariable: '--font-inter',
       provider: fontProviders.local(),
@@ -81,5 +96,14 @@ export default defineConfig({
       filter: (page) => !page.includes('/search') && !page.includes('/leaderboard') && !page.includes('/admin'),
     }),
   ],
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [tailwindcss()],
+    // The dev server has no Worker, so the scores API comes from `wrangler dev` when that is running. The Worker refuses
+    // requests from other origins, hence the headers.
+    server: {
+      proxy: {
+        '/api': { target: 'http://localhost:8787', changeOrigin: true, headers: { origin: 'http://localhost:8787' } },
+      },
+    },
+  },
 })

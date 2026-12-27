@@ -1,0 +1,4 @@
+# The About page moved into the home page. The target has no #, so browsers keep the one in the link: old
+# /about#contact links still land on Contact.
+/about / 301
+/about/ / 301

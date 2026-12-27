@@ -1,10 +1,15 @@
 ---
 import { SOCIALS } from '../data/site'
 import Chars from './Chars.astro'
+
+interface Props {
+  class?: string
+}
+const { class: cls = '' } = Astro.props
 ---
 
-<footer class="mt-24 overflow-hidden border-t border-line">
-  <div class="relative z-10 mx-auto max-w-5xl px-5 pt-10">
+<footer class:list={['overflow-hidden border-t border-line', cls]}>
+  <div class="relative z-10 mx-auto max-w-6xl px-5 pt-10 sm:px-8">
     <div class="flex flex-wrap items-center justify-between gap-4 text-sm text-muted">
       <p class="font-mono">© {new Date().getFullYear()} Jalaj Gupta · Bengaluru, India</p>
       <ul class="flex flex-wrap gap-5 font-mono">
@@ -26,7 +31,7 @@ import Chars from './Chars.astro'
           </button>
         </li>
         <li>
-          <a class="sweep hover:text-fg" href="/about#contact">
+          <a class="sweep hover:text-fg" href="/#contact">
             Contact
           </a>
         </li>

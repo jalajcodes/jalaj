@@ -58,7 +58,7 @@ If code blocks look unstyled after changing the Expressive Code settings in `ast
 | --- | --- |
 | Posts | `src/content/blog/*.md` or `*.mdx` with `title`, `description`, `date`, optional `emoji`, `tags` and `draft` (drafts show in `npm run dev` only). MDX posts can use components such as `<Callout type="warning" title="Heads up">…</Callout>` (`src/components/Callout.astro`) |
 | Projects | `src/data/projects.ts` (set `featured: true` to show one on the home page) |
-| Socials, skills, GitHub facts, nav | `src/data/site.ts` |
+| Socials, skills, nav | `src/data/site.ts` |
 | Resume (page, structured data and the PDF) | `src/data/resume.ts`, then `npm run resume:pdf` rewrites `public/Jalaj-Gupta-Resume.pdf` (single column, plain text, for applicant tracking systems; needs Chrome) |
 | Theme colours and effects | `src/styles/global.css` |
 | Fonts (Astro's Fonts API: preloads, fallbacks, `font-display`) | `fonts` in `astro.config.mjs` |
@@ -69,11 +69,11 @@ A post's `date` is shown as written, so set it to when you actually published it
 
 ```text
 src/
-  components/   Header, Footer, Chars (squishy text), Preloader, Blob, SkillField, ...
+  components/   Header, Footer, Chars (squishy text), Preloader, Blob, ...
   content/blog/ Markdown posts
   data/         site and projects data
   layouts/      Base.astro (head, theme script, shared scripts)
-  pages/        index, about, projects, search, 404, blog/, tags/, rss.xml
+  pages/        index, projects, search, 404, blog/, tags/, rss.xml
   styles/       global.css (Tailwind v4 theme tokens, keyframes)
 public/         favicon.svg, favicon.png, apple-touch-icon.png
 wrangler.jsonc  Worker config and the jalaj.fyi custom domains
@@ -99,7 +99,7 @@ The Worker in `worker/index.ts` handles `GET /api/scores` (top 20), `POST /api/s
 - **Local testing:** `npm run preview:worker` uses a throwaway local database in `.wrangler/state`.
 - **Admin:** `/admin` (not linked, `noindex`) lists recent scores and deletes one. It talks to `/api/admin/*`, which answers only with `Authorization: Bearer <ADMIN_TOKEN>`. Turn it on once with `npx wrangler secret put ADMIN_TOKEN` (pick a long random value); until then the routes return 503.
 - **Removing a score:** `npx wrangler d1 execute jalaj-fyi --remote --command "DELETE FROM leaderboard_scores WHERE name = 'SomeName'"`.
-- Without the Worker (for example `npm run dev`), the game and the leaderboard page simply hide the leaderboard.
+- **With `npm run dev`:** `/api` is passed to port 8787, so keep `npm run preview:worker` running in a second terminal to use the leaderboard. Without it, the game says high scores aren't available.
 
 ## History
 

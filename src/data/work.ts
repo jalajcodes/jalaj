@@ -6,6 +6,8 @@ export interface Work {
   problem: string
   did: string
   result: string
+  /** What is being built next, if anything. */
+  next?: string
   highlights?: string[]
   stack: string[]
   href?: string
@@ -16,13 +18,14 @@ export interface Work {
 
 export const WORK: Work[] = [
   {
-    title: 'Agents for the whole delivery flow',
+    title: 'An agent-assisted delivery flow',
     org: 'HabitNu',
     when: '2025 to now',
     problem: 'Getting a ticket all the way to production took too long.',
-    did: 'Built an agent-assisted software delivery flow on Amazon Bedrock AgentCore: isolated sessions, one gateway for tools, and agents that never hold credentials. Each agent handles a stage — code generation, review, testing, deployment — with human checkpoints in between.',
+    did: 'Built an agent-assisted flow on Amazon Bedrock AgentCore that turns an issue into a pull request: it explores the code, makes the change, critiques it and opens the PR. Each run is isolated and never holds credentials, and a person reviews and merges every pull request.',
     result: 'Cut the time from ticket to production by half.',
-    highlights: ['50% faster delivery', 'Zero credential exposure', 'Human-in-the-loop at every stage'],
+    next: 'Building now: a QA agent that tests each change on separate infrastructure, and separate infrastructure deployments for all our apps.',
+    highlights: ['50% faster delivery', 'Zero credential exposure', 'A person reviews every pull request'],
     stack: ['Amazon Bedrock AgentCore', 'AI agents', 'AWS', 'Terraform'],
     href: '/blog/agent-assisted-sdlc-on-bedrock-agentcore',
     hrefLabel: 'Read how it works',
@@ -57,8 +60,8 @@ export const WORK: Work[] = [
     problem: 'Page speed, sign-up and customer escalations all needed work, on systems used by millions.',
     did: 'Added Google sign-up across the applications, took page speed scores from 50 to 95+, moved crucial APIs from Ruby to Node, and built an internal audit tool from scratch that tracked every support escalation to resolution.',
     result:
-      '75% sign-up conversion and 15k new users a month, Core Web Vitals passing on most pages, and 33% fewer customer escalations.',
-    highlights: ['75% sign-up conversion', '50 → 95+ page speed', '33% fewer escalations'],
+      '75% more sign-ups and 15k new users a month, Core Web Vitals passing on most pages, and 33% fewer customer escalations.',
+    highlights: ['75% more sign-ups', '50 → 95+ page speed', '33% fewer escalations'],
     stack: ['Node.js', 'React', 'Ruby', 'Elasticsearch', 'BullMQ'],
     diagram: 'speed',
   },

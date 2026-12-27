@@ -4,8 +4,8 @@ import LogoMark from './LogoMark.astro'
 const path = Astro.url.pathname
 ---
 
-<header class="sticky top-0 z-40 border-b border-line/70 bg-bg/75 backdrop-blur-md">
-  <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:gap-4 sm:px-5">
+<header class="sticky top-0 z-40 border-b border-line/70 bg-bg/90 backdrop-blur-md">
+  <div class="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-8">
     <a
       href="/"
       id="logo"
@@ -16,7 +16,7 @@ const path = Astro.url.pathname
       <span class="logo-orbit">
         <LogoMark class="size-8 sm:size-9 text-brand" />
       </span>
-      <span class="hidden font-display text-lg tracking-wide sm:inline">
+      <span class="hidden font-display text-lg sm:inline">
         <span class="hjj">J</span>ala<span class="hjj">j</span> Gupta
       </span>
     </a>
@@ -38,8 +38,8 @@ const path = Astro.url.pathname
         </a>
       ))}
       <a
-        href="/about#contact"
-        class="hidden rounded-full bg-brand px-4 py-1.5 font-mono text-sm font-medium text-brand-ink transition-transform hover:-translate-y-0.5 md:inline-flex"
+        href="/#contact"
+        class="hidden rounded-full bg-brand px-4 py-1.5 text-sm font-medium text-brand-ink transition-transform hover:-translate-y-0.5 md:inline-block"
       >
         Get in touch
       </a>
@@ -111,8 +111,6 @@ const path = Astro.url.pathname
         e.detail > 0)
     if (!onBtn) return
     if (!reduce) {
-      btn.classList.add('spin')
-      setTimeout(() => btn.classList.remove('spin'), 520)
       const now = Date.now()
       flips = [...flips.filter((t) => now - t < 3000), now]
       if (flips.length >= 5) {
@@ -151,7 +149,8 @@ const path = Astro.url.pathname
     })
   })
 
-  // Nav text scramble on hover.
+  // Nav text scramble on hover. The labels have to stay in the mono font: with any other, every random glyph changes
+  // the width of the link and the rest of the header moves.
   const GLYPHS = '!<>-_\\/[]{}=+*^?#abcdefghijklmnopqrstuvwxyz'
   document.querySelectorAll<HTMLElement>('[data-scramble]').forEach((el) => {
     const final = el.textContent ?? ''

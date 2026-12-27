@@ -9,7 +9,8 @@ interface Bit { x: number; y: number; vx: number; vy: number; life: number; colo
 const TAU = Math.PI * 2
 const RADIUS = { 1: 14, 2: 26, 3: 44 } as const
 const POINTS = { 1: 100, 2: 50, 3: 20 } as const
-const SKIP = 'script,style,noscript,svg,canvas,textarea,input,select,option,.sr-only,.ci,[data-asteroids],#preloader'
+// [data-live] and [data-count] change or hide their own text during a game, so it cannot be used as targets.
+const SKIP = '[data-live],[data-count],script,style,noscript,svg,canvas,textarea,input,select,option,.sr-only,.ci,[data-asteroids],#preloader'
 const BEST_KEY = 'jj-asteroids-best'
 const SOUND_KEY = 'jj-asteroids-sound'
 let active = false
@@ -67,20 +68,52 @@ export function startAsteroids() {
   status.setAttribute('role', 'status')
   status.className = 'sr-only'
   root.append(status)
-  const topBar = document.createElement('div')
-  topBar.style.cssText = `position:absolute;top:${innerWidth < 640 ? 106 : 70}px;right:12px;display:flex;gap:8px;pointer-events:none`
+  // One bar for everything: score, keys and buttons. The play area ends at its top edge (see `floor`), so nothing
+  // flies behind it. On touch screens it sits above the thumb buttons.
+  const MONO = 'var(--font-jetbrains), ui-monospace, monospace'
+  const make = (tag: string, css: string, text = '', parent?: HTMLElement) => {
+    const el = document.createElement(tag)
+    el.style.cssText = css
+    el.textContent = text
+    parent?.append(el)
+    return el
+  }
+  const bar = make('div', `position:absolute;left:50%;bottom:${touch ? 90 : 16}px;transform:translateX(-50%);box-sizing:border-box;width:max-content;max-width:calc(100vw - 20px);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px ${touch ? 12 : 26}px;padding:${touch ? '8px 12px' : '12px 20px'};border-radius:18px;border:2px solid var(--brand);background:var(--bg);color:var(--fg);box-shadow:0 10px 40px rgb(0 0 0 / .45);font-family:${MONO};pointer-events:none`)
+  const stats = make('div', `display:flex;gap:${touch ? 12 : 24}px`, '', bar)
+  const stat = (label: string, minWidth: number) => {
+    const box = make('div', `min-width:${minWidth}px`, '', stats)
+    make('div', 'font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)', label, box)
+    return make('div', 'font-size:18px;line-height:1.25;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums', '', box)
+  }
+  const hudScore = stat('Score', 44)
+  const hudLives = stat('Lives', 44)
+  hudLives.style.color = 'var(--brand)'
+  const hudPage = stat('Cleared', 44)
+  const hudBest = touch ? null : stat('Best', 44)
+  if (!touch) {
+    const hints = make('div', 'display:flex;gap:14px;font-size:13px;color:var(--muted);white-space:nowrap', '', bar)
+    for (const [key, does] of [['← →', 'turn'], ['↑', 'thrust'], ['Space', 'fire']]) {
+      const hint = make('span', '', '', hints)
+      make('kbd', 'margin-right:6px;padding:2px 7px;border:1px solid var(--line);border-radius:6px;background:var(--bg-soft);color:var(--fg);font:inherit', key, hint)
+      hint.append(does)
+    }
+  }
+  const buttons = make('div', 'display:flex;gap:8px', '', bar)
   const pill = (label: string) => {
-    const b = document.createElement('button')
+    const b = make('button', `pointer-events:auto;cursor:pointer;font:600 13px var(--font-jetbrains), ui-monospace, monospace;padding:7px ${touch ? 10 : 12}px;border-radius:999px;border:1px solid var(--line);background:var(--bg-soft);color:var(--fg);white-space:nowrap`, label, buttons) as HTMLButtonElement
     b.type = 'button'
-    b.textContent = label
-    b.style.cssText = `pointer-events:auto;cursor:pointer;font:600 13px ${'"JetBrains Mono Variable", ui-monospace, monospace'};padding:6px 12px;border-radius:999px;border:1px solid ${col('--line')};background:${col('--bg')};color:${col('--fg')}`
     return b
   }
-  const soundBtn = pill('Sound on (M)')
-  const exitBtn = pill('Exit (Esc)')
-  topBar.append(soundBtn, exitBtn)
-  root.append(topBar)
+  const soundLabel = (on: boolean) => (touch ? `♪ ${on ? 'on' : 'off'}` : `Sound ${on ? 'on' : 'off'} (M)`)
+  const soundBtn = pill(soundLabel(true))
+  if (touch) soundBtn.setAttribute('aria-label', 'Sound')
+  const exitBtn = pill(touch ? 'Exit' : 'Exit (Esc)')
+  exitBtn.style.background = exitBtn.style.borderColor = 'var(--brand)'
+  exitBtn.style.color = 'var(--brand-ink)'
+  root.append(bar)
   document.body.append(root)
+  // Keep the scrollbar's space, or the whole page jumps sideways when it goes away.
+  document.documentElement.style.scrollbarGutter = 'stable'
   document.documentElement.style.overflow = 'hidden'
   document.body.style.userSelect = 'none'
   ;(document.activeElement as HTMLElement | null)?.blur?.()
@@ -171,11 +204,13 @@ export function startAsteroids() {
   const setSound = (on: boolean) => {
     soundOn = on
     try { localStorage.setItem(SOUND_KEY, on ? 'on' : 'off') } catch {}
-    soundBtn.textContent = on ? 'Sound on (M)' : 'Sound off (M)'
+    soundBtn.textContent = soundLabel(on)
+    soundBtn.setAttribute('aria-pressed', String(on))
     status.textContent = on ? 'Sound on' : 'Sound off'
     if (on) { awake(); setTimeout(sfx.text, 60) } else thrustSound(false)
   }
-  soundBtn.textContent = soundOn ? 'Sound on (M)' : 'Sound off (M)'
+  soundBtn.textContent = soundLabel(soundOn)
+  soundBtn.setAttribute('aria-pressed', String(soundOn))
   awake()
   setTimeout(sfx.start, 90)
   document.addEventListener('visibilitychange', () => {
@@ -184,10 +219,11 @@ export function startAsteroids() {
     else awake()
   })
 
-  let W = 0, H = 0
+  let W = 0, H = 0, floor = 0
   const resize = () => {
     const dpr = Math.min(devicePixelRatio || 1, 2)
     W = innerWidth; H = innerHeight
+    floor = bar.getBoundingClientRect().top
     canvas.width = W * dpr; canvas.height = H * dpr
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   }
@@ -196,7 +232,23 @@ export function startAsteroids() {
 
   // ---- game state ----
   const keys = new Set<string>()
-  const ship = { x: W / 2, y: H / 2, vx: 0, vy: 0, a: -Math.PI / 2, invuln: 1.5, cool: 0 }
+  // `scale` applies to the hero's 120-unit drawing, so 0.42 makes a ship about 36px long.
+  const SCALE = 0.42
+  const ship = { x: W / 2, y: H / 2, vx: 0, vy: 0, a: -Math.PI / 2, invuln: 1.5, cool: 0, scale: SCALE }
+
+  // If the hero's ship is on screen, that is the one you fly: start exactly over it and glide to the centre.
+  let entry: { x: number; y: number; a: number; scale: number; t: number } | null = null
+  const heroShip = document.getElementById('hero-ship')
+  if (heroShip) {
+    const r = heroShip.getBoundingClientRect()
+    if (!reduce && r.bottom > 0 && r.top < H) {
+      const css = getComputedStyle(heroShip)
+      const m = new DOMMatrix(css.transform)
+      entry = { x: r.left + r.width / 2, y: r.top + r.height / 2, a: Math.atan2(m.b, m.a) - Math.PI / 2, scale: parseFloat(css.width) / 120, t: 0 }
+      Object.assign(ship, { x: entry.x, y: entry.y, a: entry.a, scale: entry.scale })
+    }
+    document.getElementById('hero-launch')!.style.visibility = 'hidden'
+  }
   let rocks: Rock[] = [], bullets: Bullet[] = [], bits: Bit[] = []
   let score = 0, lives = 3, wave = 0, mode: 'play' | 'over' | 'cleared' = 'play', tPlay = 0
 
@@ -208,11 +260,11 @@ export function startAsteroids() {
     wave++
     for (let i = 0; i < 2 + wave; i++) {
       let x = 0, y = 0
-      do { x = Math.random() * W; y = Math.random() * H } while (Math.hypot(x - ship.x, y - ship.y) < 220)
+      do { x = Math.random() * W; y = Math.random() * floor } while (Math.hypot(x - ship.x, y - ship.y) < 220)
       rocks.push(makeRock(x, y, 3))
     }
   }
-  spawnWave()
+  if (!entry) spawnWave() // otherwise the first rocks arrive once the ship is in place
 
   const burst = (x: number, y: number, color: string, n = 8) => {
     for (let i = 0; i < (reduce ? 3 : n); i++) {
@@ -254,8 +306,8 @@ export function startAsteroids() {
     Object.assign(ship, { x: W / 2, y: H / 2, vx: 0, vy: 0, a: -Math.PI / 2, invuln: 2.2 })
   }
 
-  // ---- leaderboard: a score above 50 can be posted under a name. It needs the scores API, so without it (a plain dev
-  // server, or offline) every part of this stays hidden. ----
+  // ---- leaderboard: a score above 50 can be posted under a name. It needs the scores API; without it (offline, or
+  // too many games this hour) the end screen says so. ----
   const SCORES_API = '/api/scores'
   const NAME_KEY = 'jj-asteroids-name'
   const MIN_POST = 51
@@ -296,11 +348,12 @@ export function startAsteroids() {
   }
 
   const panel = document.createElement('div')
-  panel.style.cssText = `position:absolute;left:50%;top:calc(50% + 112px);transform:translateX(-50%);width:min(92vw,360px);max-height:calc(50% - 200px);overflow:auto;pointer-events:auto;display:none;box-sizing:border-box;padding:12px 14px;border-radius:14px;border:1px solid ${col('--line')};background:${col('--bg')};color:${col('--fg')};font:500 13px ${FONT};line-height:1.45`
+  panel.style.cssText = `position:absolute;left:50%;top:calc(50% + 112px);transform:translateX(-50%);width:min(92vw,360px);overflow:auto;pointer-events:auto;display:none;box-sizing:border-box;padding:12px 14px;border-radius:14px;border:1px solid ${col('--line')};background:${col('--bg')};color:${col('--fg')};font:500 13px ${FONT};line-height:1.45`
   root.append(panel)
 
   const renderPanel = () => {
     panel.replaceChildren()
+    panel.style.maxHeight = `${bar.getBoundingClientRect().top - H / 2 - 124}px`
     const add = (tag: string, css: string, text?: string, parent: HTMLElement = panel) => {
       const el = document.createElement(tag)
       el.style.cssText = css
@@ -346,7 +399,10 @@ export function startAsteroids() {
       return
     }
 
-    if (!board) { panel.style.display = 'none'; return }
+    if (!runId && !posted) {
+      add('div', `color:${muted}${board ? ';margin-bottom:8px' : ''}`, "This score can't be saved: high scores aren't available right now.")
+    }
+    if (!board) { panel.style.display = 'block'; return }
     add('div', 'font-weight:700;margin-bottom:4px', posted ? `You are number ${posted.rank}. Top players` : 'Top players')
     if (!board.length) add('div', `color:${muted}`, `No scores yet. Be the first with ${MIN_POST} or more.`)
     board.slice(0, 5).forEach((e, i) => {
@@ -372,6 +428,17 @@ export function startAsteroids() {
   }
 
   const update = (dt: number) => {
+    if (entry) {
+      entry.t = Math.min(1, entry.t + dt / 0.9)
+      const k = entry.t < 0.5 ? 4 * entry.t ** 3 : 1 - (-2 * entry.t + 2) ** 3 / 2
+      const turnBy = ((-Math.PI / 2 - entry.a + 3 * Math.PI) % TAU) - Math.PI
+      ship.x = entry.x + (W / 2 - entry.x) * k
+      ship.y = entry.y + (H / 2 - entry.y) * k
+      ship.a = entry.a + turnBy * k
+      ship.scale = entry.scale + (SCALE - entry.scale) * k
+      if (entry.t === 1) entry = null
+      return
+    }
     tPlay += dt
     const turn = (keys.has('right') ? 1 : 0) - (keys.has('left') ? 1 : 0)
     ship.a += turn * 4.4 * dt
@@ -386,11 +453,11 @@ export function startAsteroids() {
     // sides wrap. Top and bottom scroll the page, so the whole page can be cleared.
     if (ship.x < -12) ship.x = W + 12
     if (ship.x > W + 12) ship.x = -12
-    if (ship.y > H + 12) {
+    if (ship.y > floor + 12) {
       const room = maxScroll() - scrollY
       if (room > 2) scrollBy(Math.min(room, H * 0.85)); else ship.y = -12
     } else if (ship.y < -12) {
-      if (scrollY > 2) scrollBy(-Math.min(scrollY, H * 0.85)); else ship.y = H + 12
+      if (scrollY > 2) scrollBy(-Math.min(scrollY, H * 0.85)); else ship.y = floor + 12
     }
 
     // firing (hold space)
@@ -398,7 +465,7 @@ export function startAsteroids() {
     if (keys.has('fire') && ship.cool <= 0) {
       ship.cool = 0.17
       const vx = Math.cos(ship.a) * 640 + ship.vx * 0.5, vy = Math.sin(ship.a) * 640 + ship.vy * 0.5
-      const nx = ship.x + Math.cos(ship.a) * 16, ny = ship.y + Math.sin(ship.a) * 16
+      const nx = ship.x + Math.cos(ship.a) * 21, ny = ship.y + Math.sin(ship.a) * 21
       bullets.push({ x: nx, y: ny, px: nx, py: ny, vx, vy, life: 1.1 })
       sfx.fire()
     }
@@ -429,9 +496,9 @@ export function startAsteroids() {
       r.x += r.vx * dt; r.y += r.vy * dt; r.rot += r.vr * dt
       if (r.x < -r.r) r.x = W + r.r
       if (r.x > W + r.r) r.x = -r.r
-      if (r.y < -r.r) r.y = H + r.r
-      if (r.y > H + r.r) r.y = -r.r
-      if (!ship.invuln && Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + 9) { killShip(); break }
+      if (r.y < -r.r) r.y = floor + r.r
+      if (r.y > floor + r.r) r.y = -r.r
+      if (!ship.invuln && Math.hypot(r.x - ship.x, r.y - ship.y) < r.r + 11) { killShip(); break }
     }
     if (!rocks.length && mode === 'play') { spawnWave(); sfx.wave() }
     if (mode === 'play' && destroyed >= total * 0.97) finish('cleared')
@@ -452,9 +519,17 @@ export function startAsteroids() {
     ctx.font = font; ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.fillText(text, W / 2, y)
   }
 
+  const shape = (fill: string, ...pts: number[]) => {
+    ctx.beginPath()
+    for (let i = 0; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1])
+    ctx.closePath(); ctx.fillStyle = fill; ctx.fill()
+  }
+  const setText = (el: HTMLElement, text: string) => { if (el.textContent !== text) el.textContent = text }
+
   const draw = () => {
     ctx.clearRect(0, 0, W, H)
     const brand = col('--brand'), hot = col('--hot'), fg = col('--fg'), muted = col('--muted'), bg = col('--bg')
+    const brandDark = `color-mix(in srgb, ${brand} 62%, black)`
     ctx.lineWidth = 2; ctx.lineJoin = 'round'
 
     ctx.strokeStyle = fg
@@ -465,30 +540,23 @@ export function startAsteroids() {
     for (const b of bits) { ctx.globalAlpha = Math.max(0, b.life * 2); ctx.fillStyle = b.color; ctx.fillRect(b.x - 1.5, b.y - 1.5, 3, 3) }
     ctx.globalAlpha = 1
 
-    if (lives > 0 && !(ship.invuln > 0 && Math.floor(tPlay * 10) % 2)) {
-      ctx.save(); ctx.translate(ship.x, ship.y); ctx.rotate(ship.a)
-      ctx.strokeStyle = brand; ctx.lineWidth = 2.5
-      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(-11, -10); ctx.lineTo(-6, 0); ctx.lineTo(-11, 10); ctx.closePath()
-      ctx.fillStyle = bg; ctx.fill(); ctx.stroke()
-      if (keys.has('up') && mode === 'play') { ctx.strokeStyle = hot; ctx.beginPath(); ctx.moveTo(-8, -5); ctx.lineTo(-20 - Math.random() * 6, 0); ctx.lineTo(-8, 5); ctx.stroke() }
+    if (lives > 0 && (entry || !(ship.invuln > 0 && Math.floor(tPlay * 10) % 2))) {
+      ctx.save(); ctx.translate(ship.x, ship.y); ctx.rotate(ship.a + Math.PI / 2); ctx.scale(ship.scale, ship.scale)
+      if (entry || (keys.has('up') && mode === 'play')) shape(hot, -11, 36, 0, 58 + Math.random() * 16, 11, 36)
+      shape(brandDark, 0, -48, 34, 38, 0, 22)
+      shape(brand, 0, -48, -34, 38, 0, 22)
+      shape(bg, 0, -20, 8, 6, 0, 12, -8, 6)
       ctx.restore()
     }
 
-    // HUD
-    const pct = Math.min(100, Math.round((destroyed / total) * 100))
-    const ships = '▲'.repeat(Math.max(0, lives))
-    const hud = W < 640 ? `Score ${score}   ${ships}   ${pct}%` : `Score ${score}   Lives ${ships}   Page destroyed ${pct}%   Best ${best}`
-    ctx.font = mono(13)
-    const w = ctx.measureText(hud).width + 28
-    ctx.globalAlpha = 0.82; ctx.fillStyle = bg
-    ctx.beginPath(); ctx.roundRect(W / 2 - w / 2, 66, w, 30, 15); ctx.fill(); ctx.globalAlpha = 1
-    ctx.strokeStyle = col('--line'); ctx.lineWidth = 1; ctx.stroke()
-    centered(hud, 85, mono(13), fg)
-    if (tPlay < 6 && mode === 'play') centered(touch ? 'Use the buttons below to fly and fire' : '← → rotate    ↑ thrust    Space fire    M sound    Esc exit', touch ? H - 104 : H - 40, mono(14), muted)
+    setText(hudScore, String(score))
+    setText(hudLives, '▲'.repeat(Math.max(0, lives)) || '–')
+    setText(hudPage, `${Math.min(100, Math.round((destroyed / total) * 100))}%`)
+    if (hudBest) setText(hudBest, String(best))
 
     if (mode !== 'play') {
-      ctx.globalAlpha = 0.86; ctx.fillStyle = bg; ctx.fillRect(0, H / 2 - 90, W, 190); ctx.globalAlpha = 1
-      centered(mode === 'over' ? 'Game over' : 'Page cleared!', H / 2 - 30, '400 40px Righteous, ui-sans-serif, sans-serif', mode === 'over' ? hot : brand)
+      ctx.globalAlpha = 0.95; ctx.fillStyle = bg; ctx.fillRect(0, H / 2 - 90, W, 190); ctx.globalAlpha = 1
+      centered(mode === 'over' ? 'Game over' : 'Page cleared!', H / 2 - 30, `400 40px ${col('--font-righteous') || 'sans-serif'}`, mode === 'over' ? hot : brand)
       centered(`Score ${score}   Best ${best}`, H / 2 + 8, mono(16), fg)
       centered(touch ? 'Tap • to play again' : 'Space: play again     Esc: exit', H / 2 + 44, mono(14), muted)
     }
@@ -510,10 +578,10 @@ export function startAsteroids() {
 
   // ---- input ----
   const MAP: Record<string, string> = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', Space: 'fire' }
-  // Reloading puts every destroyed word back. Quitting mid-game with a postable score ends the game first, so the
-  // name form shows; the next Exit really leaves.
+  // Reloading puts every destroyed word back. Quitting mid-game with any score ends the game first, so the name
+  // form or the board shows; the next Exit really leaves.
   const exit = () => {
-    if (mode === 'play' && score >= MIN_POST && runId && !posted && !dismissed) return finish('over')
+    if (mode === 'play' && score > 0) return finish('over')
     location.reload()
   }
   const restart = () => { try { sessionStorage.setItem('jj-shoot', '1') } catch {} ; location.reload() }
@@ -543,8 +611,8 @@ export function startAsteroids() {
   addEventListener('blur', () => keys.clear())
 
   if (touch) {
-    const bar = document.createElement('div')
-    bar.style.cssText = 'position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:space-between;padding:0 14px;pointer-events:none'
+    const pad = document.createElement('div')
+    pad.style.cssText = 'position:absolute;left:0;right:0;bottom:14px;display:flex;justify-content:space-between;padding:0 14px;pointer-events:none'
     const mk = (label: string, key: string, wide = false) => {
       const b = document.createElement('button')
       b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', key)
@@ -558,7 +626,7 @@ export function startAsteroids() {
     left.style.cssText = right.style.cssText = 'display:flex;gap:10px'
     left.append(mk('◀', 'left'), mk('▶', 'right'))
     right.append(mk('▲', 'up'), mk('•', 'fire', true))
-    bar.append(left, right)
-    root.append(bar)
+    pad.append(left, right)
+    root.append(pad)
   }
 }
