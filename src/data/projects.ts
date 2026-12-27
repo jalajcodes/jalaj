@@ -6,6 +6,8 @@ export interface Project {
   stack: string[]
   stars?: number
   live?: string
+  /** Where the code lives, when it is not a repo named after the slug. */
+  code?: string
   featured?: boolean
 }
 
@@ -57,6 +59,17 @@ export const PROJECTS: Project[] = [
     year: 2025,
     stack: ['Express', 'Sequelize', 'SQLite', 'Swagger'],
     live: 'https://cache-api-hvwz.onrender.com/api-docs/',
+    featured: true,
+  },
+  {
+    slug: 'tokyo-bay-nights',
+    name: 'Tokyo Bay Nights',
+    blurb:
+      'An open-world driving game that runs in the browser: a neon port city with traffic, police chases, six jobs, taxi shifts and hidden daruma. No downloads, no asset files.',
+    year: 2026,
+    stack: ['Three.js', 'WebGPU', 'WebAssembly', 'TypeScript'],
+    live: 'https://jalaj.fyi/tokyo-bay-nights/',
+    code: 'https://github.com/jalajcodes/jalaj/tree/main/src/games/tokyo-bay-nights',
     featured: true,
   },
   {

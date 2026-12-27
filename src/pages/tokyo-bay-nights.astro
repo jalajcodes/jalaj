@@ -1,0 +1,756 @@
+---
+import '@fontsource/dela-gothic-one/japanese-400.css'
+import '@fontsource/dela-gothic-one/latin-400.css'
+import { Font } from 'astro:assets'
+import { SITE } from '../data/site'
+import { abs } from '../seo'
+
+const title = 'Tokyo Bay Nights'
+const description =
+  'An open-world driving game in the browser: a neon port city, traffic, police chases, six jobs and hidden daruma. Built with Three.js, WebGPU and WebAssembly.'
+const canonical = new URL('/tokyo-bay-nights/', SITE.url)
+const KEYS = [
+  ['W A S D', 'Move, drive'],
+  ['F', 'Get in, get out'],
+  ['Space', 'Jump, handbrake'],
+  ['Shift', 'Sprint'],
+  ['Mouse', 'Look, fire, aim'],
+  ['1 2 3', 'Weapons'],
+  ['E', 'Jobs, shops'],
+  ['R', 'Radio'],
+  ['M', 'Map'],
+  ['Esc', 'Pause'],
+]
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
+    <title>{`${title} · ${SITE.title}`}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#0d1c22" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={abs('/tokyo-bay-nights.jpg')} />
+    <meta name="twitter:card" content="summary_large_image" />
+    <Font cssVariable="--font-inter" preload />
+  </head>
+  <body data-mode="loading">
+    <canvas id="view"></canvas>
+
+    <div id="hud">
+      <div id="hurt"></div>
+      <div class="tl">
+        <p id="objective" class="tag"></p>
+        <p class="sub">
+          <span id="distance"></span>
+        </p>
+        <p id="clock"></p>
+      </div>
+      <div class="tr">
+        <p id="cash">¥0</p>
+        <p id="earned"></p>
+        <div id="heat" aria-label="Police heat">
+          <i>警</i>
+          <i>警</i>
+          <i>警</i>
+          <i>警</i>
+          <i>警</i>
+        </div>
+      </div>
+      <div class="bl">
+        <canvas id="minimap"></canvas>
+        <div class="bars">
+          <i>
+            <b id="health"></b>
+          </i>
+          <i>
+            <b id="armor"></b>
+          </i>
+          <span id="hour"></span>
+        </div>
+      </div>
+      <div class="br">
+        <div id="speed">
+          <p>
+            <b id="kmh">0</b> km/h
+          </p>
+          <i>
+            <b id="carhealth"></b>
+          </i>
+          <p id="carname"></p>
+          <p id="radio" class="sub"></p>
+        </div>
+        <div id="weapon">
+          <p id="gun"></p>
+          <b id="ammo"></b>
+        </div>
+      </div>
+      <div id="cross"></div>
+      <p id="prompt"></p>
+      <div id="toast">
+        <b id="toast-t"></b>
+        <span id="toast-p"></span>
+      </div>
+      <div id="banner">
+        <h2 id="banner-t"></h2>
+        <p id="banner-p"></p>
+      </div>
+      <div id="scene">
+        <h2 id="scene-t"></h2>
+        <p id="scene-p"></p>
+      </div>
+      <div id="touch">
+        <div data-stick>
+          <i></i>
+        </div>
+        <div class="pad">
+          <button data-key="KeyF">Car</button>
+          <button data-key="KeyE">Use</button>
+          <button data-key="Space">
+            Jump
+            <br />
+            Brake
+          </button>
+          <button data-key="Fire">Fire</button>
+        </div>
+        <button id="t-pause">Pause</button>
+      </div>
+    </div>
+
+    <main id="title">
+      <a class="back" href="/">
+        Back to jalaj.fyi
+      </a>
+      <div class="poster">
+        <p class="jp" lang="ja">
+          東京ベイナイツ
+        </p>
+        <h1>Tokyo Bay Nights</h1>
+        <p class="lede">
+          Mika Arai is a courier with a fast car and a slow payment plan. Take the jobs, take the taxi, or just take the
+          coast road.
+        </p>
+        <div class="load">
+          <i>
+            <b id="bar"></b>
+          </i>
+          <span id="loading">Loading the game</span>
+        </div>
+        <button id="start">Start the engine</button>
+      </div>
+      <dl class="keys">
+        {KEYS.map(([k, v]) => (
+          <div>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </main>
+
+    <section id="pause" aria-label="Paused">
+      <h2>Paused</h2>
+      <p id="stats"></p>
+      <button id="resume">Keep driving</button>
+      <label>
+        Graphics
+        <select id="quality">
+          <option value="low">Low</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+        </select>
+      </label>
+      <label>
+        Volume <input id="volume" type="range" min="0" max="1" step="0.05" />
+      </label>
+      <label>
+        Look speed <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
+      </label>
+      <p class="links">
+        <a href="/">Leave the city</a>
+        <button id="wipe">Start over</button>
+      </p>
+    </section>
+
+    <section id="map" aria-label="City map">
+      <canvas id="bigmap"></canvas>
+      <button id="closemap">Close map</button>
+    </section>
+
+    <section id="error">
+      <h2>The city would not load</h2>
+      <p>This game needs WebGPU or WebGL 2. Try a current version of Chrome, Edge, Firefox or Safari.</p>
+      <a href="/">Back to jalaj.fyi</a>
+    </section>
+
+    <script>
+      import '../games/tokyo-bay-nights/main'
+    </script>
+    {import.meta.env.PROD && (
+      <script
+        is:inline
+        defer
+        src="https://static.cloudflareinsights.com/beacon.min.js"
+        data-cf-beacon='{"token": "d8cbadc7740b4ebe9a9b5069f6dad27c"}'
+      />
+    )}
+  </body>
+</html>
+
+<style is:global>
+  :root {
+    --ink: #fff6e3;
+    --deep: #0d1c22;
+    --red: #d8412c;
+    --amber: #ffb23e;
+    --sea: #56d6e0;
+    --head: 'Dela Gothic One', 'Hiragino Kaku Gothic StdN', sans-serif;
+  }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+  }
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--deep);
+    color: var(--ink);
+    font:
+      16px/1.5 var(--font-inter),
+      sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  button,
+  select,
+  input {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    cursor: pointer;
+    border: 0;
+    background: none;
+  }
+  a {
+    color: inherit;
+  }
+  :focus-visible {
+    outline: 3px solid var(--amber);
+    outline-offset: 3px;
+  }
+  h1,
+  h2 {
+    font-family: var(--head);
+    font-weight: 400;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  #view {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+  }
+  #hud,
+  #title,
+  #pause,
+  #map,
+  #error {
+    position: fixed;
+    inset: 0;
+    display: none;
+  }
+  [data-mode='play'] #hud,
+  [data-mode='title'] #title,
+  [data-mode='loading'] #title {
+    display: block;
+  }
+  [data-mode='pause'] #pause,
+  [data-mode='map'] #map,
+  [data-mode='error'] #error {
+    display: grid;
+  }
+
+  #title {
+    background: linear-gradient(90deg, #0d1c22e6 0%, #0d1c2299 34%, transparent 62%);
+  }
+  [data-mode='loading'] #title {
+    background: var(--deep);
+  }
+  .back {
+    position: absolute;
+    top: 24px;
+    left: clamp(20px, 5vw, 72px);
+  }
+  .poster {
+    position: absolute;
+    left: clamp(20px, 5vw, 72px);
+    right: 20px;
+    top: 50%;
+    max-width: 640px;
+    transform: translateY(-56%);
+  }
+  .jp {
+    display: inline-block;
+    padding: 4px 14px 6px;
+    background: var(--red);
+    font-family: var(--head);
+    font-size: clamp(20px, 3vw, 30px);
+  }
+  h1 {
+    margin-top: 14px;
+    font-size: clamp(46px, 8.4vw, 104px);
+  }
+  .lede {
+    max-width: 46ch;
+    margin: 20px 0 28px;
+    font-size: 18px;
+  }
+  .load {
+    max-width: 320px;
+  }
+  .load i {
+    display: block;
+    height: 6px;
+    margin-bottom: 8px;
+    background: #ffffff26;
+  }
+  .load b {
+    display: block;
+    width: 0;
+    height: 100%;
+    background: var(--amber);
+    transition: width 0.2s;
+  }
+  #start,
+  #resume,
+  #closemap {
+    padding: 14px 28px;
+    background: var(--amber);
+    color: #1c1405;
+    font-family: var(--head);
+    font-size: 20px;
+  }
+  #start:hover,
+  #resume:hover,
+  #closemap:hover {
+    background: #ffd180;
+  }
+  [data-mode='loading'] #start,
+  [data-mode='title'] .load {
+    display: none;
+  }
+  .keys {
+    position: absolute;
+    left: clamp(20px, 5vw, 72px);
+    right: 20px;
+    bottom: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+    font-size: 14px;
+  }
+  .keys div {
+    display: flex;
+    gap: 8px;
+  }
+  .keys dt {
+    color: var(--amber);
+    font-weight: 700;
+  }
+
+  #hud {
+    pointer-events: none;
+    text-shadow: 0 1px 3px #000a;
+  }
+  #hud > div {
+    position: absolute;
+  }
+  #hud b {
+    font-weight: 700;
+  }
+  .tl {
+    top: 24px;
+    left: 24px;
+    max-width: min(46vw, 380px);
+  }
+  .tag {
+    display: none;
+    width: fit-content;
+    padding: 8px 14px;
+    background: #0d1c22d9;
+    font-weight: 600;
+  }
+  .tag.on {
+    display: block;
+  }
+  .sub {
+    margin-top: 4px;
+    font-size: 14px;
+  }
+  #clock {
+    display: none;
+    font: 400 40px/1.1 var(--head);
+  }
+  #clock.on {
+    display: block;
+  }
+  #clock.low {
+    color: #ff7a5e;
+  }
+  .tr {
+    top: 20px;
+    right: 24px;
+    text-align: right;
+  }
+  #cash {
+    font: 400 32px/1.1 var(--head);
+  }
+  #earned {
+    height: 24px;
+    color: #a5f0c0;
+    font-weight: 600;
+    opacity: 0;
+  }
+  #earned.minus {
+    color: #ff9d86;
+  }
+  #heat {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    opacity: 0;
+  }
+  #heat i {
+    width: 32px;
+    height: 32px;
+    background: #0d1c22b3;
+    color: #ffffff59;
+    font: 700 18px/32px sans-serif;
+    text-align: center;
+  }
+  #heat i.lit {
+    background: var(--red);
+    color: #fff;
+  }
+  #heat.lost i.lit {
+    animation: blink 0.8s steps(2) infinite;
+  }
+  @keyframes blink {
+    50% {
+      background: #6d2118;
+    }
+  }
+  #earned.on,
+  #heat.on {
+    opacity: 1;
+  }
+  .bl {
+    left: 24px;
+    bottom: 24px;
+    width: clamp(150px, 19vw, 230px);
+  }
+  #minimap {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1.25;
+    border: 3px solid var(--deep);
+  }
+  .bars {
+    display: grid;
+    grid-template-columns: 2fr 1fr auto;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 14px;
+  }
+  .bars i,
+  #speed i {
+    display: block;
+    height: 9px;
+    background: #0d1c22cc;
+  }
+  .bars b,
+  #speed i b {
+    display: block;
+    height: 100%;
+    background: #ef5b43;
+  }
+  #armor {
+    background: var(--sea) !important;
+  }
+  .br {
+    right: 24px;
+    bottom: 24px;
+    text-align: right;
+  }
+  #speed,
+  #weapon {
+    display: none;
+  }
+  #speed.on,
+  #weapon.on {
+    display: block;
+  }
+  #kmh {
+    font: 400 60px/1 var(--head);
+  }
+  #speed i {
+    height: 5px;
+    margin: 6px 0;
+  }
+  #speed i b {
+    background: var(--amber);
+  }
+  #carname,
+  #gun {
+    font-weight: 600;
+  }
+  #ammo {
+    font: 400 34px/1.1 var(--head);
+  }
+  #cross {
+    display: none;
+    top: 50%;
+    left: 50%;
+    width: 26px;
+    height: 26px;
+    border: 2px solid #ffffffb3;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    transition: 0.12s;
+  }
+  #cross.on {
+    display: block;
+  }
+  #cross.tight {
+    width: 10px;
+    height: 10px;
+    border-color: var(--amber);
+  }
+  #prompt {
+    position: absolute;
+    bottom: 22%;
+    left: 50%;
+    display: none;
+    padding: 9px 18px;
+    background: #0d1c22e6;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+  #prompt.on {
+    display: block;
+  }
+  #prompt b {
+    display: inline-block;
+    min-width: 26px;
+    margin-right: 6px;
+    background: var(--amber);
+    color: #1c1405;
+    text-align: center;
+    text-shadow: none;
+  }
+  #toast {
+    bottom: 30px;
+    left: 50%;
+    display: grid;
+    padding: 10px 20px;
+    background: #0d1c22d9;
+    text-align: center;
+    opacity: 0;
+    transform: translateX(-50%);
+    transition: opacity 0.2s;
+  }
+  #toast.on,
+  #banner.on {
+    opacity: 1;
+  }
+  #banner {
+    top: 17%;
+    left: 50%;
+    width: min(620px, 90vw);
+    padding: 20px 26px;
+    border: 0;
+    background: var(--red);
+    opacity: 0;
+    text-shadow: none;
+    transform: translateX(-50%);
+    transition: opacity 0.25s;
+  }
+  #banner.bad {
+    background: #24343a;
+  }
+  #banner h2 {
+    font-size: 34px;
+  }
+  #banner p {
+    margin-top: 6px;
+  }
+  #scene {
+    inset: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    background: #081216;
+    opacity: 0;
+    transition: opacity 0.9s;
+  }
+  #scene.on {
+    opacity: 1;
+  }
+  #scene h2 {
+    color: var(--red);
+    font-size: clamp(48px, 10vw, 110px);
+  }
+  #hurt {
+    inset: 0;
+    background: radial-gradient(transparent 45%, #d8412c);
+    opacity: 0;
+  }
+
+  #pause,
+  #error {
+    place-content: center;
+    gap: 16px;
+    padding: 24px;
+    background: #0d1c22e0;
+  }
+  #pause h2,
+  #error h2 {
+    font-size: 52px;
+  }
+  #pause label {
+    display: grid;
+    grid-template-columns: 110px 1fr;
+    align-items: center;
+    min-height: 44px;
+  }
+  #pause select {
+    height: 44px;
+    padding: 0 10px;
+    border: 2px solid #ffffff40;
+    background: var(--deep);
+  }
+  #pause input {
+    accent-color: var(--amber);
+  }
+  .links {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+  }
+  .links button {
+    min-height: 44px;
+    text-decoration: underline;
+  }
+  #map {
+    grid-template-rows: 1fr auto;
+    justify-items: center;
+    gap: 12px;
+    padding: 16px;
+    background: #1b5a63;
+  }
+  #bigmap {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  #touch {
+    inset: 0;
+    display: none;
+  }
+  .touch #touch {
+    display: block;
+  }
+  .touch .keys {
+    display: none;
+  }
+  #touch > * {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  [data-stick] {
+    bottom: 26px;
+    left: 24px;
+    display: grid;
+    width: 124px;
+    height: 124px;
+    border-radius: 50%;
+    background: #0d1c2280;
+    place-items: center;
+  }
+  [data-stick] i {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: #fff6e3b3;
+  }
+  .pad {
+    right: 18px;
+    bottom: 26px;
+    display: grid;
+    grid-template-columns: 66px 66px;
+    gap: 10px;
+  }
+  #touch button {
+    min-width: 66px;
+    min-height: 66px;
+    border-radius: 50%;
+    background: #0d1c2299;
+    font-size: 14px;
+    line-height: 1.15;
+  }
+  #touch #t-pause {
+    top: 100px;
+    right: 18px;
+  }
+  .touch .tl {
+    max-width: 54vw;
+    font-size: 14px;
+  }
+  .touch #toast {
+    top: 44%;
+    bottom: auto;
+    width: 78vw;
+  }
+  .touch .bl {
+    top: 176px;
+    bottom: auto;
+    width: 130px;
+  }
+  .touch .br {
+    right: 24px;
+    bottom: 190px;
+  }
+  .touch #kmh {
+    font-size: 36px;
+  }
+  @media (max-height: 620px) {
+    .keys {
+      display: none;
+    }
+    .poster {
+      transform: translateY(-46%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #heat.lost i.lit {
+      animation: none;
+      opacity: 0.6;
+    }
+  }
+</style>
