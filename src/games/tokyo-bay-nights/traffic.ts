@@ -1,5 +1,6 @@
 import { BLOCKS, HALF, LANE, LAYER, PITCH, STEP, clamp, dist2, nodeAt, pick, rand, wrapAngle } from './core'
 import type { Game } from './game'
+import { TRACK_Z } from './rail'
 import { SPECS, TRAFFIC_MIX, type Vehicle } from './vehicle'
 
 type Node = [number, number]
@@ -119,7 +120,25 @@ export class Driver {
       if (s > 0 && left > -1 && left < 24) want = Math.min(want, left < 1.5 ? 0 : left * 0.55)
       want = Math.min(want, this.gap(game))
     }
+    if (L.dz) want = this.railway(game, x, want, lawful)
     this.drive(x, z, want)
+  }
+
+  /** Waits at the level crossing when it is shut, or when there is no room to clear the far side. */
+  private railway(game: Game, x: number, want: number, lawful: boolean) {
+    const v = this.v
+    const dir = v.fwd.z > 0 ? 1 : -1
+    const left = (TRACK_Z - dir * 6.5 - v.pos.z) * dir - v.spec.L / 2
+    if (left < -1 || left > 26) return want
+    const street = nodeAt(this.to[0])
+    const jammed = () =>
+      game.vehicles.some((o) => {
+        const past = (o.pos.z - TRACK_Z) * dir
+        return o !== v && past > -3 && past < 11 && Math.abs(o.pos.x - x) < 2.2 && Math.abs(o.speed) < 1.5
+      })
+    const wait = lawful ? game.rail.closed(street) || jammed() : game.rail.blocking(street)
+    if (wait) this.stuck = 0
+    return wait ? Math.min(want, left < 1 ? 0 : left * 0.55) : want
   }
 
   private gap(game: Game) {
@@ -142,9 +161,16 @@ export class Driver {
       }
     }
     for (const o of game.vehicles)
-      if (o !== v && Math.abs(o.pos.x - v.pos.x) < 30 && Math.abs(o.pos.z - v.pos.z) < 30)
+      if (
+        o !== v &&
+        Math.abs(o.pos.y - v.pos.y) < 4 &&
+        Math.abs(o.pos.x - v.pos.x) < 30 &&
+        Math.abs(o.pos.z - v.pos.z) < 30
+      )
         see(o.pos.x, o.pos.z, o.spec.L / 2, 1.75, o.vel.x * v.fwd.x + o.vel.z * v.fwd.z, o === game.player.car)
-    for (const h of game.humans) if (!h.hidden && !h.dead) see(h.pos.x, h.pos.z, 0.3, 1.4, 0, h === game.player.human)
+    for (const h of game.humans)
+      if (!h.hidden && !h.dead && Math.abs(h.pos.y - v.pos.y) < 4)
+        see(h.pos.x, h.pos.z, 0.3, 1.4, 0, h === game.player.human)
     if (want < 0.3 && this.stuck > -9) {
       this.stuck -= STEP
       if (this.stuck < -9) this.stuck = 1.7

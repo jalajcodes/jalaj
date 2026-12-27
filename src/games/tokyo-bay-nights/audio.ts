@@ -16,6 +16,7 @@ export class AudioEngine {
   private skid?: GainNode
   private siren?: { o: OscillatorNode; g: GainNode }
   private sea?: GainNode
+  private rain?: GainNode
   private beat = 0
   private nextT = 0
   private rnd = seeded(5)
@@ -58,6 +59,7 @@ export class AudioEngine {
     this.eng = { a, b, f, g }
     this.skid = this.loop(1500, 2.5)
     this.sea = this.loop(420, 0.4)
+    this.rain = this.loop(5200, 0.3)
     const so = c.createOscillator()
     so.type = 'triangle'
     const sg = c.createGain()
@@ -169,6 +171,11 @@ export class AudioEngine {
     this.tone(415, 0.38, k, 'square', 0, undefined, 1, 0.02)
     this.tone(523, 0.38, k, 'square', 0, undefined, 1, 0.02)
   }
+  bell(x: number, z: number) {
+    const k = clamp(1 - Math.hypot(x - this.ear.x, z - this.ear.z) / 75, 0, 1)
+    this.tone(698, 0.3, 0.09 * k, 'triangle')
+    this.tone(1046, 0.22, 0.05 * k, 'triangle')
+  }
   chime(up = true) {
     const t = this.ctx?.currentTime ?? 0
     ;(up ? [74, 79, 81, 86] : [74, 69, 65]).forEach((n, i) =>
@@ -190,6 +197,7 @@ export class AudioEngine {
     car: { speed: number; throttle: number; top: number; slip: number; heavy: boolean } | null,
     sirenAt: number,
     shore: number,
+    rain: number,
   ) {
     const c = this.ctx
     if (!c || !this.eng) return
@@ -214,6 +222,7 @@ export class AudioEngine {
       set(this.skid!.gain, 0)
     }
     set(this.sea!.gain, shore * (0.05 + 0.03 * Math.sin(t * 0.7)), 0.3)
+    set(this.rain!.gain, rain * 0.075, 0.3)
     set(this.siren!.g.gain, sirenAt > 0 ? 0.075 * sirenAt : 0, 0.1)
     set(this.siren!.o.frequency, 660 + 230 * Math.sin(t * 1.5), 0.03)
     const on = !!car && this.station > 0

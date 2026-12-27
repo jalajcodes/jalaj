@@ -125,7 +125,7 @@ export class Police {
       if (o) {
         const back = dist2(o.h.pos.x, o.h.pos.z, v.pos.x, v.pos.z)
         o.step(true, this.level > 1)
-        if (!pl.car && d < 2.2 && this.level === 1) close = true
+        if (!pl.car && d < 2.2 && Math.abs(o.h.pos.y - p.y) < 3 && this.level === 1) close = true
         if (pl.car && Math.abs(pl.car.speed) > 6 && d > 16 && back < 25 && !v.wrecked && v.driver === 'none') {
           o.remove()
           u.officer = null
@@ -154,7 +154,7 @@ export class Police {
         const lead = pl.car ? 0.35 : 0
         u.d.chase(p.x + pl.vel.x * lead, p.z + pl.vel.z * lead, clamp(d * 0.9 + pl.vel.length(), 7, v.spec.top))
       } else u.d.roads(g)
-      if (pl.car && d < 4 && Math.abs(pl.car.speed) < 1.5) close = true
+      if (pl.car && d < 4 && Math.abs(v.pos.y - p.y) < 3 && Math.abs(pl.car.speed) < 1.5) close = true
       return true
     })
 

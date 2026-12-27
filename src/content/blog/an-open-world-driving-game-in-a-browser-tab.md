@@ -6,11 +6,11 @@ date: 2026-12-26
 tags: [webgpu, wasm, games, typescript]
 ---
 
-There is now a small city on this site. [Tokyo Bay Nights](/tokyo-bay-nights/) is an open-world driving game: you are Mika Arai, a courier who owes a mechanic for a gearbox. There is traffic to weave through, police to lose, six jobs to finish, a taxi to borrow and 30 daruma dolls hidden around town.
+There is now a small city on this site. [Tokyo Bay Nights](/tokyo-bay-nights/) is an open-world driving game: you are Mika Arai, a courier who owes a mechanic for a gearbox. There is traffic to weave through, police to lose, twelve jobs to finish, street races on an elevated expressway, a train to catch and 30 daruma dolls hidden around town.
 
 It belongs to a genre I have always liked, but the city, the characters, the story and the music are its own. The streets are invented too. Please do not use it to navigate the real Tokyo.
 
-I built it with Claude Code. It is about 5,300 lines of TypeScript, and this post covers the parts I found interesting.
+I built it with Claude Code. It is about 8,000 lines of TypeScript, and this post covers the parts I found interesting.
 
 ## The stack
 
@@ -35,6 +35,12 @@ const lit = step(hash(id.x.mul(37).add(id.y.mul(1511))), 0.4)
 All the buildings of one style are then a single draw call. The lit windows fade in as the sun goes down, because they are multiplied by one `night` value that the whole scene shares.
 
 The neon signs come from one canvas, painted at startup with the Japanese font your system already has.
+
+## Rain is a second camera
+
+When it rains, the road becomes a mirror. The ground swaps to a material that renders the city a second time from below, and a little noise bends the result so that the signs smear like they do on wet asphalt. Only the highest graphics setting does this, because it draws much of the city twice.
+
+The tyres also lose grip. That is one number again.
 
 ## Cars are four springs
 
@@ -76,7 +82,15 @@ The engine is two oscillators through a filter, with fake gears so the pitch cli
 
 ## Testing a city
 
-Clicking through six jobs after every change would take all evening. Since the game advances in fixed steps, a script can run it faster than real time. I used that to let the traffic run for 90 simulated seconds and check that nobody crashed, and to play every job from start to finish by jumping between its objectives.
+Clicking through twelve jobs after every change would take all evening. Since the game advances in fixed steps, a script can run it faster than real time. I used that to let the traffic run for 90 simulated seconds and check that nobody crashed, and to play every job from start to finish by jumping between its objectives.
+
+Jumping proves that a job can be finished, not that it is any fun. So I wrote a bot that really drives: it steers, brakes, gets stuck and runs from the police. It drove the jobs over and over, and I set the time limits from its results. It also found things I had missed:
+
+- When a patrol car rammed you, the game counted it as **your** crime. Every hit raised your wanted level, which sent more cars to hit you. Now only the faster car gets the blame.
+- Ramming a car did so little damage that two of the jobs were close to endless.
+- One time limit was simply too short. The bot failed that job on every try until I raised it.
+
+A bot is not a person. It never gets bored or curious, so the limits are a starting point.
 
 It also settled where the time goes. In one measurement on my Mac, a frame needed about 5 ms of CPU time. All the game logic was under 1 ms of that, and the WebAssembly physics step about 0.2 ms. The rest was handing the scene to the GPU. So when the game runs slowly, the fix is fewer pixels, not less simulation, and it lowers its own graphics setting if the frame rate stays low.
 

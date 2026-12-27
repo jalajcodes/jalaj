@@ -1,9 +1,10 @@
 import * as THREE from 'three/webgpu'
 import { pass } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
-import { Game } from './game'
+import { Game, PAINTS, UPGRADES } from './game'
 import { Hud } from './hud'
 import { Input } from './input'
+import { Photo } from './photo'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = $<HTMLCanvasElement>('view')
@@ -21,7 +22,7 @@ const store = {
     } catch {}
   },
 }
-type Mode = 'title' | 'play' | 'pause' | 'map'
+type Mode = 'title' | 'play' | 'pause' | 'map' | 'garage' | 'photo'
 
 async function boot() {
   const progress = async (p: number, label: string) => {
@@ -46,11 +47,14 @@ async function boot() {
   const color: any = scenePass.getTextureNode()
   const glow: any = bloom(color, 0.32, 0.5, 1)
   let quality = store.get('quality', matchMedia('(pointer: coarse)').matches ? 'low' : 'high')
+  let mirrored = false
   const applyQuality = () => {
     renderer.setPixelRatio(Math.min(devicePixelRatio, { low: 0.8, medium: 1.15, high: 1.5 }[quality] ?? 1.15))
     pipeline.outputNode = quality === 'low' ? color : color.add(glow)
     pipeline.needsUpdate = true
     game.env.sun.castShadow = quality !== 'low'
+    if (quality !== 'high') game.city.wet(false)
+    mirrored = false
     resize()
   }
   const resize = () => {
@@ -62,19 +66,27 @@ async function boot() {
   applyQuality()
 
   let mode: Mode = 'title'
+  const photo = new Photo(game, input)
   const go = (m: Mode) => {
+    if (mode === 'photo' && m !== 'photo') photo.close()
+    if (m === 'photo') openPhoto()
     mode = m
     document.body.dataset.mode = m
     input.reset()
-    input.enabled = m === 'play'
+    input.enabled = m === 'play' || m === 'photo'
+    input.needLock = m === 'photo'
     if (m === 'play') input.lock()
     else if (document.pointerLockElement) document.exitPointerLock()
     if (m !== 'title') game.audio.suspend(m !== 'play')
     if (m === 'map') game.hud.drawBig()
+    if (m === 'garage') {
+      drawGarage()
+      $('leave').focus()
+    }
     if (m === 'pause') {
       game.save()
       $('stats').textContent =
-        `Jobs ${game.missions.index} of ${game.missions.total}, daruma ${game.found.length} of ${game.city.collectibles.length}, best jump ${game.bestJump} m`
+        `Jobs ${game.missions.index} of ${game.missions.total}, daruma ${game.found.length} of ${game.city.collectibles.length}, best jump ${game.bestJump} m, best drift ${game.bestDrift.toLocaleString('en')}`
       $('resume').focus()
     }
   }
@@ -84,6 +96,72 @@ async function boot() {
     go('play')
     game.hud.toast('Tokyo Bay, after dark', 'Follow the amber marker to Kuroda Motors.', 6)
   }
+  const drawGarage = () => {
+    $('wallet').textContent = `¥${Math.round(game.player.money).toLocaleString('en')}`
+    $('upgrades').replaceChildren(
+      ...UPGRADES.map((u) => {
+        const level = game.tune[u.id]
+        const cost = u.cost[level]
+        const li = document.createElement('li')
+        const name = document.createElement('b')
+        name.textContent = u.name
+        const does = document.createElement('span')
+        does.textContent = u.does
+        const pips = document.createElement('i')
+        pips.setAttribute('aria-label', `Level ${level} of ${u.cost.length}`)
+        for (let i = 0; i < u.cost.length; i++) {
+          const pip = document.createElement('b')
+          pip.classList.toggle('lit', i < level)
+          pips.append(pip)
+        }
+        const buy = document.createElement('button')
+        buy.textContent = cost === undefined ? 'Fully tuned' : `¥${cost.toLocaleString('en')}`
+        buy.disabled = cost === undefined || game.player.money < cost
+        buy.addEventListener('click', () => {
+          game.upgrade(u.id)
+          drawGarage()
+          $('upgrades').querySelectorAll('button')[UPGRADES.indexOf(u)].focus()
+        })
+        li.append(name, does, pips, buy)
+        return li
+      }),
+    )
+    $('paints').replaceChildren(
+      ...PAINTS.map((c, i) => {
+        const b = document.createElement('button')
+        b.style.background = c
+        b.setAttribute('aria-label', `Paint ${i + 1}`)
+        b.setAttribute('aria-pressed', String(game.paint === c))
+        b.addEventListener('click', () => {
+          game.respray(c)
+          drawGarage()
+          $('paints').querySelectorAll('button')[i].focus()
+        })
+        return b
+      }),
+    )
+  }
+  game.onGarage = () => go('garage')
+  $('leave').addEventListener('click', () => go('play'))
+
+  const field = (id: string) => $<HTMLInputElement>(id)
+  const setPhoto = () => {
+    photo.fov = +field('p-zoom').value
+    photo.tilt = +field('p-tilt').value
+    photo.set(+field('p-hour').value, field('p-rain').checked)
+  }
+  const openPhoto = () => {
+    photo.open()
+    field('p-zoom').value = '55'
+    field('p-tilt').value = '0'
+    field('p-hour').value = String(Math.min(23.9, game.env.hour))
+    field('p-rain').checked = game.env.rain > 0.3
+  }
+  for (const id of ['p-zoom', 'p-tilt', 'p-hour', 'p-rain']) field(id).addEventListener('input', setPhoto)
+  let snap = false
+  $('p-save').addEventListener('click', () => (snap = true))
+  $('p-close').addEventListener('click', () => go('play'))
+  $('to-photo').addEventListener('click', () => go('photo'))
   $('start').addEventListener('click', start)
   $('resume').addEventListener('click', () => go('play'))
   $('closemap').addEventListener('click', () => go('play'))
@@ -119,10 +197,11 @@ async function boot() {
   document.addEventListener('pointerlockchange', () => {
     const on = !!document.pointerLockElement
     if (hadLock && !on && mode === 'play') go('pause')
+    document.body.classList.toggle('looking', on && mode === 'photo')
     hadLock = on
   })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && mode === 'play') go('pause')
+    if (document.hidden && (mode === 'play' || mode === 'photo')) go('pause')
   })
   addEventListener('pagehide', () => game.save())
   const firstTouch = (e: PointerEvent) => {
@@ -161,15 +240,35 @@ async function boot() {
   renderer.setAnimationLoop((now: number) => {
     clock.update(now)
     const dt = Math.min(0.1, clock.getDelta())
+    if (mode === 'photo') {
+      if (input.tapped('Escape', 'KeyC') && !document.pointerLockElement) return go('play')
+      if (input.tapped('Enter')) snap = true
+      photo.update(dt)
+      pipeline.render()
+      if (snap) {
+        snap = false
+        void photo.save(canvas)
+      }
+      return
+    }
     if (mode === 'play') {
       if (input.tapped('Escape', 'KeyP')) return go('pause')
       if (input.tapped('KeyM', 'Tab')) return go('map')
-    } else if (mode === 'pause' || mode === 'map') {
-      if (input.tapped('KeyP', 'KeyM', 'Tab') || (mode === 'map' && input.tapped('Escape'))) return go('play')
+      if (input.tapped('KeyC') && !game.busy) return go('photo')
+    } else if (mode === 'pause' || mode === 'map' || mode === 'garage') {
+      if (mode === 'garage') {
+        if (input.tapped('Escape', 'KeyE')) return go('play')
+      } else if (
+        input.tapped('KeyP', 'KeyM') ||
+        (mode === 'map' && input.tapped('Tab')) ||
+        (mode === 'map' && input.tapped('Escape'))
+      )
+        return go('play')
       input.endFrame()
       return
     }
     game.update(dt)
+    if (quality === 'high' && mirrored !== game.env.wet > 0.05) game.city.wet((mirrored = !mirrored))
     pipeline.render()
     slow = dt > 1 / 28 ? slow + dt : Math.max(0, slow - dt * 2)
     if (slow > 6 && mode === 'play' && quality !== 'low') {

@@ -7,7 +7,7 @@ import { abs } from '../seo'
 
 const title = 'Tokyo Bay Nights'
 const description =
-  'An open-world driving game in the browser: a neon port city, traffic, police chases, six jobs and hidden daruma. Built with Three.js, WebGPU and WebAssembly.'
+  'An open-world driving game in the browser: a neon port city, traffic, police chases, street races, twelve jobs and hidden daruma. Built with Three.js, WebGPU and WebAssembly.'
 const canonical = new URL('/tokyo-bay-nights/', SITE.url)
 const KEYS = [
   ['W A S D', 'Move, drive'],
@@ -19,7 +19,20 @@ const KEYS = [
   ['E', 'Jobs, shops'],
   ['R', 'Radio'],
   ['M', 'Map'],
+  ['C', 'Photo mode'],
   ['Esc', 'Pause'],
+]
+const MORE_KEYS = [
+  ['Q', 'Aim without a mouse'],
+  ['H', 'Horn'],
+]
+const TOUCH = [
+  ['Left stick', 'Move, steer'],
+  ['Drag the view', 'Look around'],
+  ['Car', 'Get in, get out'],
+  ['Use', 'Jobs, shops'],
+  ['Jump', 'Jump, handbrake'],
+  ['Fire', 'Punch or shoot'],
 ]
 ---
 
@@ -37,7 +50,7 @@ const KEYS = [
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta property="og:url" content={canonical} />
-    <meta property="og:image" content={abs('/tokyo-bay-nights.jpg')} />
+    <meta property="og:image" content={abs('/tokyo-bay-nights.jpg?v=2')} />
     <meta name="twitter:card" content="summary_large_image" />
     <Font cssVariable="--font-inter" preload />
   </head>
@@ -94,6 +107,10 @@ const KEYS = [
       </div>
       <div id="cross"></div>
       <p id="prompt"></p>
+      <div id="drift">
+        <b id="drift-n"></b>
+        <span>drift</span>
+      </div>
       <div id="toast">
         <b id="toast-t"></b>
         <span id="toast-p"></span>
@@ -156,32 +173,94 @@ const KEYS = [
     </main>
 
     <section id="pause" aria-label="Paused">
-      <h2>Paused</h2>
-      <p id="stats"></p>
-      <button id="resume">Keep driving</button>
-      <label>
-        Graphics
-        <select id="quality">
-          <option value="low">Low</option>
-          <option value="medium">Medium</option>
-          <option value="high">High</option>
-        </select>
-      </label>
-      <label>
-        Volume <input id="volume" type="range" min="0" max="1" step="0.05" />
-      </label>
-      <label>
-        Look speed <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
-      </label>
-      <p class="links">
-        <a href="/">Leave the city</a>
-        <button id="wipe">Start over</button>
-      </p>
+      <div class="menu">
+        <h2>Paused</h2>
+        <p id="stats"></p>
+        <button id="resume">Keep driving</button>
+        <label>
+          Graphics
+          <select id="quality">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+          </select>
+        </label>
+        <label>
+          Volume <input id="volume" type="range" min="0" max="1" step="0.05" />
+        </label>
+        <label>
+          Look speed <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
+        </label>
+        <p class="links">
+          <a href="/">Leave the city</a>
+          <button id="to-photo">Photo mode</button>
+          <button id="wipe">Start over</button>
+        </p>
+      </div>
+      <div class="controls">
+        <h3>Controls</h3>
+        <dl class="mouse">
+          {[...KEYS, ...MORE_KEYS].map(([k, v]) => (
+            <div>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <dl class="finger">
+          {TOUCH.map(([k, v]) => (
+            <div>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </section>
 
     <section id="map" aria-label="City map">
       <canvas id="bigmap"></canvas>
       <button id="closemap">Close map</button>
+    </section>
+
+    <section id="garage" aria-label="Tuning bay">
+      <div class="panel">
+        <header>
+          <h2>Tsubame GT</h2>
+          <p id="wallet"></p>
+        </header>
+        <ul id="upgrades"></ul>
+        <p class="sub">Paint</p>
+        <div id="paints"></div>
+        <button id="leave">Back to the street</button>
+      </div>
+    </section>
+
+    <section id="photo" aria-label="Photo mode">
+      <form onsubmit="return false">
+        <label>
+          Zoom <input id="p-zoom" type="range" min="15" max="100" step="1" />
+        </label>
+        <label>
+          Tilt <input id="p-tilt" type="range" min="-30" max="30" step="1" />
+        </label>
+        <label>
+          Time of day <input id="p-hour" type="range" min="0" max="23.9" step="0.1" />
+        </label>
+        <label>
+          Rain <input id="p-rain" type="checkbox" />
+        </label>
+        <button type="button" id="p-save">
+          Save photo
+        </button>
+        <button type="button" id="p-close">
+          Done
+        </button>
+      </form>
+      <p class="mouse">
+        Click the scene to look around, Esc to get the cursor back. Move with W A S D, Space and Q for up and down.
+      </p>
+      <p class="finger">Drag one finger to look around, and hold a second one to move.</p>
     </section>
 
     <section id="error">
@@ -266,6 +345,8 @@ const KEYS = [
   #title,
   #pause,
   #map,
+  #garage,
+  #photo,
   #error {
     position: fixed;
     inset: 0;
@@ -278,6 +359,8 @@ const KEYS = [
   }
   [data-mode='pause'] #pause,
   [data-mode='map'] #map,
+  [data-mode='garage'] #garage,
+  [data-mode='photo'] #photo,
   [data-mode='error'] #error {
     display: grid;
   }
@@ -335,6 +418,8 @@ const KEYS = [
   }
   #start,
   #resume,
+  #leave,
+  #p-save,
   #closemap {
     padding: 14px 28px;
     background: var(--amber);
@@ -344,6 +429,8 @@ const KEYS = [
   }
   #start:hover,
   #resume:hover,
+  #leave:hover,
+  #p-save:hover,
   #closemap:hover {
     background: #ffd180;
   }
@@ -626,6 +713,37 @@ const KEYS = [
     padding: 24px;
     background: #0d1c22e0;
   }
+  #pause {
+    grid-template-columns: minmax(0, 340px) max-content;
+    align-content: safe center;
+    column-gap: clamp(24px, 7vw, 96px);
+    overflow: auto;
+  }
+  .menu {
+    display: grid;
+    align-content: start;
+    gap: 16px;
+  }
+  .controls h3 {
+    margin-bottom: 14px;
+    font-size: 24px;
+  }
+  .controls div {
+    display: grid;
+    grid-template-columns: 116px 1fr;
+    padding: 5px 0;
+  }
+  .controls dt {
+    color: var(--amber);
+    font-weight: 700;
+  }
+  .controls .finger,
+  .touch .controls .mouse {
+    display: none;
+  }
+  .touch .controls .finger {
+    display: block;
+  }
   #pause h2,
   #error h2 {
     font-size: 52px;
@@ -654,6 +772,159 @@ const KEYS = [
   .links button {
     min-height: 44px;
     text-decoration: underline;
+  }
+  #drift {
+    top: 24%;
+    left: 50%;
+    display: none;
+    text-align: center;
+    transform: translateX(-50%);
+  }
+  #drift.on {
+    display: block;
+  }
+  #drift b {
+    display: block;
+    color: var(--amber);
+    font: 400 46px/1 var(--head);
+  }
+  #garage {
+    place-items: center start;
+    padding: 24px clamp(20px, 5vw, 72px);
+    overflow: auto;
+    background: linear-gradient(90deg, #0d1c22f2, #0d1c2299 60%, transparent);
+  }
+  .panel {
+    display: grid;
+    gap: 16px;
+    width: min(560px, 100%);
+  }
+  .panel header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px 20px;
+  }
+  .panel h2,
+  #wallet {
+    font: 400 36px/1.1 var(--head);
+  }
+  #wallet {
+    color: #a5f0c0;
+    font-size: 24px;
+  }
+  #upgrades {
+    padding: 0;
+    list-style: none;
+  }
+  #upgrades li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 2px 20px;
+    padding: 14px 0;
+    border-top: 1px solid #ffffff2e;
+  }
+  #upgrades li > b {
+    font-size: 18px;
+  }
+  #upgrades span {
+    grid-column: 1;
+    font-size: 14px;
+  }
+  #upgrades i {
+    display: flex;
+    gap: 5px;
+    margin-top: 6px;
+  }
+  #upgrades i b {
+    width: 34px;
+    height: 7px;
+    background: #ffffff33;
+  }
+  #upgrades i b.lit {
+    background: var(--amber);
+  }
+  #upgrades button {
+    grid-row: 1 / 4;
+    grid-column: 2;
+    min-width: 118px;
+    min-height: 44px;
+    padding: 0 14px;
+    background: var(--ink);
+    color: #1c1405;
+    font-weight: 700;
+  }
+  #upgrades button:disabled {
+    background: #ffffff1f;
+    color: #ffffffa6;
+    cursor: default;
+  }
+  #paints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  #paints button {
+    width: 44px;
+    height: 44px;
+  }
+  #paints button[aria-pressed='true'] {
+    box-shadow:
+      0 0 0 3px var(--deep),
+      0 0 0 6px var(--ink);
+  }
+  #photo {
+    top: auto;
+    justify-items: center;
+    gap: 8px;
+    padding: 16px;
+    background: linear-gradient(transparent, #0d1c22cc);
+    font-size: 14px;
+    pointer-events: none;
+  }
+  .looking #photo {
+    opacity: 0;
+  }
+  #photo form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 20px;
+    padding: 12px 18px;
+    background: #0d1c22e6;
+    pointer-events: auto;
+  }
+  #photo label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+  }
+  #photo input {
+    width: 120px;
+    accent-color: var(--amber);
+  }
+  #photo input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+  }
+  #photo #p-save {
+    padding: 10px 18px;
+    font-size: 16px;
+  }
+  #p-close {
+    min-height: 44px;
+    text-decoration: underline;
+  }
+  #photo .finger,
+  .touch #photo .mouse {
+    display: none;
+  }
+  .touch #photo .finger {
+    display: block;
   }
   #map {
     grid-template-rows: 1fr auto;
@@ -684,7 +955,7 @@ const KEYS = [
     touch-action: none;
   }
   [data-stick] {
-    bottom: 26px;
+    bottom: 18px;
     left: 24px;
     display: grid;
     width: 124px;
@@ -701,45 +972,205 @@ const KEYS = [
   }
   .pad {
     right: 18px;
-    bottom: 26px;
+    bottom: 18px;
     display: grid;
-    grid-template-columns: 66px 66px;
+    grid-template-columns: 60px 60px;
     gap: 10px;
   }
   #touch button {
-    min-width: 66px;
-    min-height: 66px;
+    min-width: 60px;
+    min-height: 60px;
     border-radius: 50%;
     background: #0d1c2299;
     font-size: 14px;
     line-height: 1.15;
   }
   #touch #t-pause {
-    top: 100px;
-    right: 18px;
-  }
-  .touch .tl {
-    max-width: 54vw;
-    font-size: 14px;
-  }
-  .touch #toast {
-    top: 44%;
-    bottom: auto;
-    width: 78vw;
+    top: 14px;
+    right: 14px;
+    min-width: 52px;
+    min-height: 52px;
+    font-size: 13px;
   }
   .touch .bl {
-    top: 176px;
+    top: 14px;
     bottom: auto;
-    width: 130px;
+    left: 14px;
+    width: 112px;
+  }
+  .touch .bars {
+    font-size: 12px;
+  }
+  .touch .tl {
+    top: 14px;
+    left: 140px;
+    max-width: 36vw;
+    font-size: 14px;
+  }
+  .touch #clock {
+    font-size: 28px;
+  }
+  .touch .tr {
+    top: 14px;
+    right: 78px;
+  }
+  .touch #cash {
+    font-size: 24px;
+  }
+  .touch #earned {
+    height: 20px;
+    font-size: 14px;
+  }
+  .touch #heat {
+    gap: 4px;
+  }
+  .touch #heat i {
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
+    line-height: 24px;
   }
   .touch .br {
-    right: 24px;
-    bottom: 190px;
+    right: 18px;
+    bottom: 158px;
   }
   .touch #kmh {
-    font-size: 36px;
+    font-size: 30px;
+  }
+  .touch #carname,
+  .touch #radio {
+    display: none;
+  }
+  .touch #ammo {
+    font-size: 24px;
+  }
+  .touch #toast {
+    top: 136px;
+    bottom: auto;
+    width: max-content;
+    max-width: calc(100vw - 260px);
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+  .touch #drift {
+    top: auto;
+    bottom: 14px;
+  }
+  .touch #drift b {
+    font-size: 32px;
+  }
+  .touch #prompt {
+    bottom: 84px;
+    width: max-content;
+    max-width: calc(100vw - 320px);
+    font-size: 14px;
+    text-align: center;
+    white-space: normal;
+  }
+  .touch #banner {
+    max-width: calc(100vw - 160px);
+  }
+  @media (orientation: portrait) {
+    .touch .tl {
+      top: 142px;
+      left: 14px;
+      max-width: 62vw;
+    }
+    .touch #clock {
+      font-size: 24px;
+    }
+    .touch #toast {
+      top: 256px;
+      max-width: 88vw;
+    }
+    .touch #drift {
+      bottom: 156px;
+      left: 18px;
+      transform: none;
+    }
+    .touch #prompt {
+      bottom: 214px;
+      max-width: 88vw;
+    }
+    .touch #banner {
+      max-width: 90vw;
+    }
+  }
+  @media (orientation: landscape) and (max-height: 350px) {
+    .touch .tl {
+      max-width: 32vw;
+    }
+    .touch #clock {
+      font-size: 20px;
+    }
+    .touch #toast {
+      top: 122px;
+      max-width: calc(100vw - 310px);
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    .touch #drift {
+      bottom: 66px;
+    }
+    .touch #prompt {
+      bottom: 6px;
+      padding: 6px 12px;
+    }
+  }
+  @media (max-width: 350px) {
+    .touch .bl {
+      width: 96px;
+    }
+    .touch #cash {
+      font-size: 18px;
+    }
+    .touch #earned {
+      font-size: 11px;
+    }
+    .touch #heat {
+      gap: 2px;
+    }
+    .touch #heat i {
+      width: 20px;
+    }
   }
   @media (max-height: 620px) {
+    #pause {
+      row-gap: 8px;
+      padding: 12px 24px;
+    }
+    .menu {
+      gap: 6px;
+    }
+    .controls h3 {
+      margin-bottom: 4px;
+      font-size: 18px;
+    }
+    .controls div {
+      padding: 2px 0;
+      font-size: 14px;
+    }
+    #pause h2 {
+      font-size: 30px;
+    }
+    #photo {
+      padding: 8px;
+      font-size: 13px;
+    }
+    #photo form {
+      flex-wrap: nowrap;
+      gap: 14px;
+      padding: 2px 12px;
+    }
+    #photo input[type='range'] {
+      width: 74px;
+    }
+    #photo #p-save {
+      min-height: 44px;
+      padding: 4px 12px;
+      font-size: 14px;
+      white-space: nowrap;
+    }
     .keys {
       display: none;
     }
@@ -751,6 +1182,12 @@ const KEYS = [
     #heat.lost i.lit {
       animation: none;
       opacity: 0.6;
+    }
+  }
+  @media (max-width: 559px) {
+    #pause {
+      grid-template-columns: minmax(0, 340px);
+      row-gap: 24px;
     }
   }
 </style>

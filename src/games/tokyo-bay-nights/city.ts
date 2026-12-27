@@ -1,18 +1,23 @@
 import * as THREE from 'three/webgpu'
 import {
   attribute,
+  cameraPosition,
   float,
   floor,
   fract,
   hash,
   mix,
+  mx_noise_float,
   normalWorld,
+  normalize,
   positionView,
   positionWorld,
+  reflector,
   select,
   smoothstep,
   step,
   texture,
+  time,
   vec2,
   vec3,
 } from 'three/tsl'
@@ -32,7 +37,8 @@ import {
   seeded,
 } from './core'
 import { Batch, tint } from './geo'
-import { uNight } from './environment'
+import { uNight, uWet } from './environment'
+import { TRACK_Z } from './rail'
 
 export type District = 'neon' | 'homes' | 'harbor' | 'beach' | 'shrine' | 'special'
 export interface MapRect {
@@ -54,6 +60,12 @@ export const PLACES = {
   pier: { x: -455, z: 0, label: 'Long pier' },
   wheel: { x: -372, z: 120, label: 'Harbor wheel' },
   lighthouse: { x: -385, z: -335, label: 'Lighthouse' },
+  tune: { x: -223, z: 211, label: 'Tuning bay' },
+  race: { x: 62, z: 498, label: 'Bay Loop start line' },
+  ramp: { x: -14, z: 352, label: 'Expressway entrance' },
+  ramp2: { x: -330, z: -360, label: 'Expressway entrance' },
+  kaigan: { x: -280, z: 284, label: 'Kaigan station' },
+  minato: { x: 120, z: 284, label: 'Minato station' },
 }
 const SPECIAL: Record<string, { sign: number; wall: string; h: number }> = {
   '1,6': { sign: 0, wall: '#b9b2a2', h: 9 },
@@ -273,6 +285,9 @@ export class City {
   private wheel = new THREE.Group()
   private beam!: THREE.Mesh
   private clock = 0
+  asphalt!: THREE.MeshStandardNodeMaterial
+  private ground!: THREE.Mesh
+  private mirror?: THREE.MeshStandardNodeMaterial
   private rnd = seeded(77012)
 
   constructor(
@@ -386,17 +401,45 @@ export class City {
     flat.computeVertexNormals()
     this.mesh(flat, new THREE.MeshStandardNodeMaterial({ color: '#c9b68c', roughness: 1 }), false).position.y = -0.35
 
-    const asphalt = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 })
-    const p: any = positionWorld.xz
-    const speck: any = floor(p.mul(4)).add(9000)
-    asphalt.colorNode = vec3(0.052, 0.056, 0.062).add(hash(speck.x.mul(3001).add(speck.y)).mul(0.014)) as any
-    asphalt.roughnessNode = mix(float(0.92), float(0.42), uNight) as any
+    this.asphalt = this.tarmac(false)
     const size = HALF * 2 + ROAD_HALF * 2
-    const plane = this.mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), asphalt, false)
+    const plane = this.mesh(new THREE.PlaneGeometry(size, size).rotateX(-Math.PI / 2), this.asphalt, false)
     plane.position.y = 0.015
+    this.ground = plane
     this.solid.box('#c9b68c', -369, -0.2, 0, 82, 0.4, 744)
     this.solid.box('#8f9490', 350, -0.2, 0, 44, 0.4, 744)
     for (const z of [-350, 350]) this.solid.box('#6d7f57', 0, -0.2, z, 656, 0.4, 44)
+  }
+
+  private tarmac(mirrored: boolean) {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92 })
+    const p: any = positionWorld.xz
+    const speck: any = floor(p.mul(4)).add(9000)
+    const pool: any = smoothstep(-0.25, 0.35, (mx_noise_float as any)(vec3(p.mul(0.13), 0)))
+    const film: any = uWet.mul(mix(float(0.45), float(1), pool))
+    m.colorNode = vec3(0.052, 0.056, 0.062)
+      .add(hash(speck.x.mul(3001).add(speck.y)).mul(0.008))
+      .mul(mix(float(1), float(1.5), uNight))
+      .mul(mix(float(1), float(0.5), film)) as any
+    m.roughnessNode = mix(mix(float(0.92), float(0.5), uNight), float(0.16), film) as any
+    if (mirrored) {
+      const r: any = (reflector as any)({ resolutionScale: 0.4 })
+      r.target.rotateX(-Math.PI / 2)
+      r.target.position.y = 0.015
+      this.scene.add(r.target)
+      const ripple: any = (mx_noise_float as any)(vec3(p.mul(1.7), time.mul(1.4))).mul(0.004)
+      r.uvNode = r.uvNode.add(vec2(ripple, ripple.mul(2)))
+      const view: any = normalize(cameraPosition.sub(positionWorld))
+      const fres: any = float(1).sub(view.y.clamp(0, 1)).pow(3).mul(0.5).add(0.05)
+      m.emissiveNode = r.rgb.min(vec3(2.5)).mul(film).mul(fres)
+    }
+    return m
+  }
+
+  /** Swaps the streets to a mirror finish while they are wet. It draws the city twice, so weak devices skip it. */
+  wet(on: boolean) {
+    if (on) this.mirror ??= this.tarmac(true)
+    this.ground.material = on ? this.mirror! : this.asphalt
   }
 
   private block(bx: number, bz: number) {
@@ -423,7 +466,8 @@ export class City {
       [0, 30.6],
       [-30.6, 0],
     ]) {
-      this.prop('lamp', cx + dx, cz + dz, Math.atan2(dx, dz))
+      const rail = cz === TRACK_Z && bx < 6 && dx ? 10 : 0
+      this.prop('lamp', cx + dx, cz + dz + rail, Math.atan2(dx, dz))
       if (r() < 0.5) this.prop('bin', cx + dx + (dz ? 6 : 0), cz + dz + (dx ? 6 : 0), 0)
     }
     if (kind === 'neon') this.neon(cx, cz)
@@ -516,7 +560,7 @@ export class City {
           if (r() < 0.6) this.tree(r() < 0.4 ? 0 : 1, x + 8.6, z + sz * 8, 0.6 + r() * 0.3)
         }
     this.poles(cx, cz)
-    if (r() < 0.25) this.collectibles.push([cx, cz])
+    if (r() < 0.25) this.collectibles.push([cx, cz === TRACK_Z ? cz - 6 : cz])
   }
 
   private konbini(x: number, z: number) {
@@ -1030,7 +1074,7 @@ export class City {
           .pow(2.2),
       )
       .mul(uNight)
-      .mul(0.2) as any
+      .mul(0.4) as any
     this.lampGlow = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(19, 19).rotateX(-Math.PI / 2).translate(0, 0.035, 1.5),
       gm,
@@ -1068,13 +1112,13 @@ export class City {
   }
 
   /** Turns resting props near a moving car into rigid bodies. Returns the strongest hit, for sound and effects. */
-  smash(x: number, z: number, vx: number, vz: number, reach: number) {
+  smash(x: number, y: number, z: number, vx: number, vz: number, reach: number) {
     let hit: Prop | null = null
     for (const gx of [-20, 0, 20])
       for (const gz of [-20, 0, 20]) {
         for (const p of this.grid.get(this.cellKey(x + gx, z + gz)) ?? []) {
           const spec = BREAKABLES[p.kind]
-          if (p.body || Math.hypot(p.x - x, p.z - z) > reach + spec.r) continue
+          if (p.body || Math.abs(p.y - y) > 3 || Math.hypot(p.x - x, p.z - z) > reach + spec.r) continue
           const [hx, hy, hz] = spec.half
           const w = this.phys.world
           p.body = w.createRigidBody(

@@ -42,3 +42,32 @@ export class Batch {
     return g
   }
 }
+
+/** A lit sign with text, readable from its +z side and dark behind. */
+export function board(text: string, w: number, h: number, bg: string, fg = '#fdf8ea') {
+  const c = document.createElement('canvas')
+  c.width = 1024
+  c.height = Math.round((1024 * h) / w)
+  const g = c.getContext('2d')!
+  g.fillStyle = bg
+  g.fillRect(0, 0, c.width, c.height)
+  g.strokeStyle = g.fillStyle = fg
+  g.lineWidth = 6
+  g.strokeRect(9, 9, c.width - 18, c.height - 18)
+  g.font = `800 ${c.height * 0.56}px "Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",Meiryo,sans-serif`
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.fillText(text, c.width / 2, c.height * 0.53, c.width - 60)
+  const map = new THREE.CanvasTexture(c)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 8
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicNodeMaterial({ map }))
+  front.position.z = 0.08
+  const back = new THREE.Mesh(
+    new THREE.BoxGeometry(w + 0.2, h + 0.2, 0.12),
+    new THREE.MeshStandardNodeMaterial({ color: '#2a3235' }),
+  )
+  const out = new THREE.Group()
+  out.add(front, back)
+  return out
+}

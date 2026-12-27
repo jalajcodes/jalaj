@@ -1,24 +1,17 @@
 import * as THREE from 'three/webgpu'
 import { BLOCKS, HALF, PITCH, STEP, blockAt, clamp, damp, dist2, groundY, pick, rand, wrapAngle } from './core'
 import type { Game } from './game'
+import { TRACK_Z } from './rail'
 import { COP_LOOK, CREW_LOOK, Human, randomLook } from './humans'
 
 const RING = 28.6
+const nearestStreet = (x: number) => Math.round((x + HALF) / PITCH) * PITCH - HALF
 const CORNERS = [
   [-1, -1],
   [1, -1],
   [1, 1],
   [-1, 1],
 ]
-
-/** Knock-down, get-up and walk-cycle state shared by everyone on foot. */
-export function animate(h: Human, dt: number) {
-  const flat = Math.hypot(h.vel.x, h.vel.z)
-  h.gait = damp(h.gait, h.downFor > 0 || h.dead ? 0 : flat, 12, dt)
-  h.phase += h.gait * dt * (h.gait > 4 ? 1.75 : 2.5)
-  h.tilt = damp(h.tilt, h.downFor > 0 || h.dead ? 1 : 0, 8, dt)
-  h.punch = Math.max(0, h.punch - dt * 3)
-}
 
 export function tumble(h: Human, dt: number) {
   h.vel.y -= 18 * dt
@@ -150,12 +143,14 @@ export class Pedestrians {
         }
         const want = Math.atan2(x - h.pos.x, z - h.pos.z)
         h.yaw += clamp(wrapAngle(want - h.yaw), -7 * STEP, 7 * STEP)
-        const s = w.panic > 0 ? 5.6 : w.speed
+        const edge = (TRACK_Z - h.pos.z) * Math.sign(Math.cos(h.yaw))
+        const wait = edge > 3 && edge < 5 && Math.abs(Math.cos(h.yaw)) > 0.7 && g.rail.closed(nearestStreet(h.pos.x))
+        const s = wait ? 0 : w.panic > 0 ? 5.6 : w.speed
         h.vel.set(Math.sin(h.yaw) * s, 0, Math.cos(h.yaw) * s)
         h.pos.addScaledVector(h.vel, STEP)
         h.pos.y = damp(h.pos.y, groundY(h.pos.x, h.pos.z), 14, STEP)
       }
-      animate(h, STEP)
+      h.advance(STEP)
       return true
     })
     if ((this.timer += STEP) > 0.2) {
@@ -201,7 +196,7 @@ export class Fighter {
       if (h.dead) this.gone += STEP
       tumble(h, STEP)
       h.pose = 'move'
-      animate(h, STEP)
+      h.advance(STEP)
       return
     }
     const p = g.player.pos
@@ -256,6 +251,6 @@ export class Fighter {
         }
       }
     }
-    animate(h, STEP)
+    h.advance(STEP)
   }
 }

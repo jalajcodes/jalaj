@@ -1,17 +1,22 @@
 import * as THREE from 'three/webgpu'
 import { PLACES } from './city'
-import { STEP, dist2, groundY, nodeAt } from './core'
+import { STEP, clamp, dist2, groundY, nodeAt } from './core'
 import type { Game } from './game'
 import type { Human } from './humans'
 import { Fighter } from './people'
+import type { Runner } from './highway'
+import { STOPS, TRACK_Z } from './rail'
 import { Driver } from './traffic'
 import { SPECS, type Vehicle } from './vehicle'
 
 type Script = Generator<void, void, void>
 class Failed extends Error {}
+/** Seconds allowed for each timed job. */
+const TIME = { noodles: 115, lap: 150, toll: 190, tail: 55, slide: 120, vans: 330 }
 export interface Target {
   x: number
   z: number
+  y?: number
   kind: 'goal' | 'contact' | 'enemy'
 }
 
@@ -30,6 +35,7 @@ export class Missions {
   private accept = false
   private fare = false
   private failure = ''
+  private rivals: Runner[] = []
 
   private list: { title: string; brief: string; pay: number; at: { x: number; z: number }; run: () => Script }[] = [
     {
@@ -80,6 +86,54 @@ export class Missions {
       at: PLACES.garage,
       run: () => this.ferry(),
     },
+    {
+      title: 'Toll road',
+      brief:
+        'Kuroda: "Shiraishi made bail before breakfast. My niece Rin works the port and knows where he hides. Take the Bay Loop up and over, and hurry. She does not wait."',
+      pay: 1200,
+      at: PLACES.garage,
+      run: () => this.tollRoad(),
+    },
+    {
+      title: 'Wet ink',
+      brief:
+        'Rin: "His accountant drives a black Hinode and only meets when it rains. Follow him to the drop. Not too close, he checks his mirrors."',
+      pay: 1300,
+      at: PLACES.garage,
+      run: () => this.tail(),
+    },
+    {
+      title: 'Slide lesson',
+      brief:
+        'Rin: "Shiraishi settles everything with a race on the Loop. You drive like a courier. Show me 1,200 points of sideways and I will get you on the grid."',
+      pay: 1300,
+      at: PLACES.garage,
+      run: () => this.slide(),
+    },
+    {
+      title: 'Repo night',
+      brief:
+        'Kuroda: "Three of his vans are out tonight with parts from my shop. If I cannot have them, he cannot either. Put all three off the road."',
+      pay: 1600,
+      at: PLACES.garage,
+      run: () => this.vans(),
+    },
+    {
+      title: 'Beat the train',
+      brief:
+        'Rin: "His entry papers for the race are on the next train from Kaigan. Be at Minato before it is, and I will do the rest."',
+      pay: 1600,
+      at: PLACES.garage,
+      run: () => this.express(),
+    },
+    {
+      title: 'The Bay Loop',
+      brief:
+        'Shiraishi: "One lap. You win, I leave the bay and the garage is yours. You lose, I keep both. Bring something faster than an apology."',
+      pay: 5000,
+      at: PLACES.garage,
+      run: () => this.duel(),
+    },
   ]
 
   constructor(private game: Game) {
@@ -116,9 +170,9 @@ export class Missions {
     if (this.script) this.failure = why
   }
 
-  private light(x: number, z: number, color: string, r = 1) {
+  private light(x: number, z: number, color: string, r = 1, y = groundY(x, z)) {
     this.beacon.visible = true
-    this.beacon.position.set(x, groundY(x, z), z)
+    this.beacon.position.set(x, y, z)
     this.beacon.scale.set(r, 1, r)
     this.beaconMat.color.set(color)
   }
@@ -159,6 +213,21 @@ export class Missions {
         if (this.accept) this.begin(m.title, m.brief, m.run())
       }
     }
+    const R = PLACES.race
+    if (!this.script && !g.police.level && p.pos.y > 8 && dist2(R.x, R.z, p.pos.x, p.pos.z) < 16) {
+      this.light(R.x, R.z, '#ffb23e', 2, p.pos.y - 0.2)
+      this.prompt = p.car
+        ? `<b>E</b> Race the Bay Loop · win ¥${this.purse(1).toLocaleString('en')}`
+        : 'Bring a car to race the Bay Loop'
+      if (this.accept && p.car) {
+        this.fare = true
+        this.begin(
+          'Bay Loop',
+          'One lap against three locals. Loose cars and wet bends are your problem.',
+          this.street(),
+        )
+      }
+    }
     if (!this.script && !this.prompt && p.car?.spec.id === 'taxi' && !g.police.level) {
       this.prompt = '<b>E</b> Start a taxi shift'
       if (this.accept) {
@@ -185,8 +254,10 @@ export class Missions {
       g.hud.banner(
         'Job done',
         this.index === this.list.length
-          ? 'Kuroda: "The street is ours again. Go and see the sea, Mika."'
-          : `${m.title} complete`,
+          ? 'Kuroda: "He is gone, and the sign has your name on it too. Go and see the sea, Mika."'
+          : m.title === 'Last ferry'
+            ? 'Kuroda: "The street is ours again. For tonight."'
+            : `${m.title} complete`,
         true,
       )
       g.earn(m.pay, m.title)
@@ -206,6 +277,17 @@ export class Missions {
     this.fighters = []
     for (const c of this.cars) c.pinned = false
     this.cars = []
+    this.game.held = false
+    this.game.env.forced = null
+    this.game.rail.hold = false
+    this.game.highway.target = 9
+    for (const r of this.rivals) {
+      r.hold = false
+      r.pace = 21
+      r.corner = 9
+      this.game.highway.runners.push(r)
+    }
+    this.rivals = []
   }
 
   private car(spec: string, x: number, z: number, yaw: number, color?: string) {
@@ -229,7 +311,7 @@ export class Missions {
     text: string,
     x: number,
     z: number,
-    o: { r?: number; car?: Vehicle; stop?: boolean; quiet?: boolean } = {},
+    o: { r?: number; car?: Vehicle; stop?: boolean; quiet?: boolean; y?: number } = {},
   ): Script {
     const p = this.game.player
     const r = o.r ?? 4
@@ -246,9 +328,10 @@ export class Missions {
         this.targets = []
       } else {
         this.objective = text
-        this.targets = [{ x, z, kind: 'goal' }]
-        this.light(x, z, '#56d6e0', r / 2.6)
-        if (dist2(x, z, p.pos.x, p.pos.z) < r && (!o.stop || p.vel.length() < 2.5)) {
+        const y = o.y ?? groundY(x, z)
+        this.targets = [{ x, z, y, kind: 'goal' }]
+        this.light(x, z, '#56d6e0', r / 2.6, y)
+        if (dist2(x, z, p.pos.x, p.pos.z) < r && Math.abs(p.pos.y - y) < 6 && (!o.stop || p.vel.length() < 2.5)) {
           this.game.audio.chime()
           return
         }
@@ -283,9 +366,9 @@ export class Missions {
       [-88, 120],
       [-40, 168],
       [72, 200],
-      [8, 280],
+      [8, 258],
     ]
-    this.clock = 100
+    this.clock = TIME.noodles
     for (let i = 0; i < doors.length; i++) {
       yield* this.reach(`Deliver the ramen (${i + 1} of ${doors.length})`, doors[i][0], doors[i][1], { car: v, r: 6 })
       this.clock += 16
@@ -320,7 +403,7 @@ export class Missions {
       yield
     }
     yield* this.reach('Drive to the start line', -240, e, { r: 8 })
-    this.clock = 118
+    this.clock = TIME.lap
     for (let i = 0; i < gates.length; i++)
       yield* this.reach(`Gate ${i + 1} of ${gates.length}`, gates[i][0], gates[i][1], { r: 11 })
     this.game.earn(Math.round((this.clock ?? 0) * 10), 'Time bonus')
@@ -368,7 +451,7 @@ export class Missions {
   private *ferry(): Script {
     const g = this.game
     const v = this.car('sedan', nodeAt(3) + 30, nodeAt(4) - 3, Math.PI / 2, '#f3f2ee')
-    v.health = 130
+    v.health = 110
     const d = new Driver(v, [3, 4], [4, 4])
     d.mode = 'flee'
     let shown = false
@@ -377,21 +460,297 @@ export class Missions {
       if (away < 110) shown = true
       d.tx = g.player.pos.x
       d.tz = g.player.pos.z
-      if (shown) d.roads(g)
-      else {
+      if (shown) {
+        d.roads(g)
+        if (away > 90 && v.speed > 9) v.throttle = Math.min(v.throttle, 0)
+      } else {
         v.throttle = 0
         v.handbrake = true
       }
-      if (shown && away > 330) throw new Failed('Shiraishi got away.')
+      if (shown && away > 420) throw new Failed('Shiraishi got away.')
       this.objective = shown ? 'Ram or shoot the white Hinode until it stops' : 'Find Shiraishi near the shrine'
       this.targets = [{ x: v.pos.x, z: v.pos.z, kind: 'enemy' }]
       yield
     }
     v.driver = 'none'
-    g.police.crime(0, 4)
-    g.hud.toast('You have the deeds', 'Every patrol car in the city knows your name.')
+    // Ramming wears the car down, and the police run needs it in one piece.
+    if (g.player.car) g.player.car.health = Math.max(g.player.car.health, 80)
+    g.police.crime(0, 3)
+    g.hud.toast('You have the deeds', 'The patrol cars know your name now.')
     yield* this.reach('Get to the end of the long pier', PLACES.pier.x, PLACES.pier.z, { r: 5 })
     g.police.clear()
+  }
+
+  private *needCar(): Script {
+    while (!this.game.player.car) {
+      this.objective = 'Get in a fast car'
+      this.targets = []
+      yield
+    }
+  }
+
+  private *tollRoad(): Script {
+    const { loop } = this.game.highway
+    yield* this.needCar()
+    this.clock = TIME.toll
+    yield* this.reach('Take the ramp up to the Bay Loop', PLACES.ramp.x, PLACES.ramp.z, { r: 7 })
+    for (const [x, z] of [
+      [160, 440],
+      [0, 498],
+      [-160, 400],
+      [-160, 200],
+      [-240, 0],
+      [-160, -200],
+      [-40, -360],
+    ]) {
+      const p = loop.at(loop.locate(x, z).s)
+      yield* this.reach('Follow the Bay Loop', p.x, p.z, { r: 12, y: p.y })
+    }
+    yield* this.reach('Stay left for the exit and come down', 330, -360, { r: 9 })
+    yield* this.reach('Meet Rin in the container yard', PLACES.yard.x, PLACES.yard.z - 32, { r: 6, stop: true })
+  }
+
+  private *tail(): Script {
+    const g = this.game
+    g.env.forced = 1
+    const v = this.car('sedan', nodeAt(3) + 24, nodeAt(5) + 3, -Math.PI / 2, '#17191c')
+    v.health = 160
+    const d = new Driver(v, [4, 5], [3, 5])
+    d.cruise = 12.5
+    let left = TIME.tail
+    let close = 0
+    let far = 0
+    let started = false
+    while (left > 0) {
+      const away = dist2(v.pos.x, v.pos.z, g.player.pos.x, g.player.pos.z)
+      if (v.wrecked || v.sunk || v.health < 130) throw new Failed('You hit him. The meeting is off.')
+      if (away < 75) started = true
+      if (started) {
+        d.roads(g)
+        left -= STEP
+        close = away < 13 ? close + STEP : Math.max(0, close - STEP * 0.5)
+        far = away > 105 ? far + STEP : 0
+      } else {
+        v.throttle = 0
+        v.handbrake = true
+      }
+      if (close > 4) throw new Failed('He saw you in his mirrors.')
+      if (far > 7) throw new Failed('You lost him.')
+      this.objective = !started
+        ? 'Find the black Hinode'
+        : close > 0.8
+          ? 'Too close. Drop back'
+          : away > 80
+            ? 'He is getting away. Close up'
+            : `Follow the Hinode without being seen (${Math.ceil(left)} s)`
+      this.targets = [{ x: v.pos.x, z: v.pos.z, kind: 'enemy' }]
+      yield
+    }
+    const [x, z] = [v.pos.x, v.pos.z]
+    v.driver = 'none'
+    g.hud.toast('He has stopped', 'The papers are on the back seat.')
+    yield* this.reach('Take the papers from the car', x, z, { r: 6 })
+    yield* this.reach('Bring the papers to Kuroda', PLACES.garage.x, PLACES.garage.z, { quiet: true })
+  }
+
+  private *slide(): Script {
+    const g = this.game
+    yield* this.needCar()
+    this.clock = TIME.slide
+    const from = g.drift.banked
+    for (;;) {
+      this.tick()
+      const got = g.drift.banked - from
+      if (got >= 1200) return
+      this.objective = `Drift: ${got.toLocaleString('en')} of 1,200. Turn in and tap the handbrake`
+      this.targets = []
+      yield
+    }
+  }
+
+  private *vans(): Script {
+    const g = this.game
+    const list = (
+      [
+        [2, 3, 3, 3],
+        [6, 5, 5, 5],
+        [4, 1, 4, 2],
+      ] as const
+    ).map(([a, b, c, e]) => {
+      const [x0, z0, x1, z1] = [nodeAt(a), nodeAt(b), nodeAt(c), nodeAt(e)]
+      const [dx, dz] = [Math.sign(x1 - x0), Math.sign(z1 - z0)]
+      const v = this.car('van', x0 + dx * 24 + dz * 3, z0 + dz * 24 - dx * 3, Math.atan2(dx, dz), '#5b2f38')
+      const d = new Driver(v, [a, b], [c, e])
+      return { v, d }
+    })
+    this.clock = TIME.vans
+    for (;;) {
+      this.tick()
+      const up = list.filter(({ v }) => v.health > 55 && !v.wrecked && !v.sunk)
+      for (const { v, d } of list) {
+        if (!up.some((u) => u.v === v)) {
+          if (v.driver === 'ai') {
+            v.driver = 'none'
+            v.throttle = 0
+            g.earn(100, 'Van stopped')
+          }
+          continue
+        }
+        const away = dist2(v.pos.x, v.pos.z, g.player.pos.x, g.player.pos.z)
+        d.mode = v.health < 95 && away < 90 ? 'flee' : 'traffic'
+        d.tx = g.player.pos.x
+        d.tz = g.player.pos.z
+        d.roads(g)
+      }
+      if (!up.length) break
+      this.objective = `Ram or shoot Shiraishi's vans (${up.length} left)`
+      this.targets = up.map(({ v }) => ({ x: v.pos.x, z: v.pos.z, kind: 'enemy' }))
+      yield
+    }
+    this.clock = null
+    yield* this.reach('Tell Kuroda it is done', PLACES.garage.x, PLACES.garage.z, { quiet: true })
+  }
+
+  private *express(): Script {
+    const g = this.game
+    const rail = g.rail
+    rail.hold = true
+    yield* this.needCar()
+    yield* this.reach('Drive to the crossing by Kaigan station', -240, TRACK_Z - 24, { r: 8 })
+    while (rail.at !== 0) {
+      this.objective = 'Wait for the train to pull in at Kaigan'
+      this.targets = [{ x: rail.x, z: TRACK_Z, kind: 'enemy' }]
+      yield
+    }
+    rail.dwell = 3
+    rail.hold = false
+    g.hud.toast('The doors are closing', 'Get to Minato before the train does.')
+    const x = 80
+    const z = TRACK_Z + 34
+    while (dist2(x, z, g.player.pos.x, g.player.pos.z) > 8) {
+      if ((rail.at as number) === 1) throw new Failed('The train got there first.')
+      this.objective = `Beat the train to Minato station (${Math.max(0, Math.round(STOPS[1].x - rail.x))} m left for it)`
+      this.targets = [
+        { x, z, kind: 'goal' },
+        { x: rail.x, z: TRACK_Z, kind: 'enemy' },
+      ]
+      this.light(x, z, '#56d6e0', 2.8)
+      yield
+    }
+  }
+
+  private purse = (place: number) => [0, 700 + this.game.raceWins * 150, 300, 100, 0][Math.min(place, 4)]
+
+  /** One lap of the loop from a standing start. Returns the finishing place through the callback. */
+  private *lapOf(
+    grid: { spec: string; lane: number; pace: number; corner: number; color: string }[],
+    done: (n: number) => void,
+  ): Script {
+    const g = this.game
+    const p = g.player
+    const { loop, start } = g.highway
+    const S = loop.at(start)
+    yield* this.needCar()
+    yield* this.reach('Drive up to the start line on the bay bridge', S.x, S.z, { r: 9, y: S.y })
+    const mine = p.car!
+    const spot = loop.at(start, -4.1)
+    mine.place(spot.x, spot.y + 0.08, spot.z, spot.yaw)
+    p.camYaw = spot.yaw
+    for (const r of g.highway.runners) g.removeVehicle(r.v)
+    g.highway.runners = []
+    g.highway.target = 5
+    for (const [i, r] of grid.entries()) {
+      const run = g.highway.add(
+        g,
+        r.spec,
+        start + (i === 2 ? 9 : 0),
+        i === 2 ? 0 : r.lane,
+        r.pace,
+        r.corner,
+        0,
+        r.color,
+      )
+      run.hold = true
+      run.v.pinned = true
+      this.cars.push(run.v)
+      this.rivals.push(run)
+    }
+    g.held = true
+    for (let n = 3; n > 0; n--) {
+      g.hud.toast(String(n), '', 1.1)
+      g.audio.tick()
+      for (let k = 0; k < 60; k++) {
+        this.objective = 'Get ready'
+        this.targets = []
+        for (const r of this.rivals) r.step(g)
+        yield
+      }
+    }
+    g.held = false
+    g.hud.toast('Go', '', 1)
+    g.audio.chime()
+    const paces = this.rivals.map((r) => r.pace)
+    for (const r of this.rivals) {
+      r.hold = false
+      r.total = 0
+    }
+    let total = 0
+    let at = loop.locate(p.pos.x, p.pos.z).s
+    let off = 0
+    let place = 1
+    while (total < loop.length) {
+      if (p.car?.wrecked || p.car?.sunk) throw new Failed('The car was destroyed.')
+      const here = loop.locate(p.pos.x, p.pos.z)
+      const lost = here.away > 14 || Math.abs(here.y - p.pos.y) > 5 || !p.car
+      if (!lost) {
+        const step = loop.span(at, here.s)
+        if (Math.abs(step) < 60) total += step
+        at = here.s
+      }
+      off = lost ? off + STEP : 0
+      if (off > 12) throw new Failed('You left the race.')
+      this.rivals.forEach((r, i) => {
+        r.pace = paces[i] * clamp(1 - (r.total - total) / 1400, 0.88, 1.07)
+        r.step(g)
+      })
+      place = 1 + this.rivals.filter((r) => r.total > total).length
+      const next = loop.at(at + 90)
+      this.targets = lost ? [{ ...loop.at(at), kind: 'goal' }] : [{ ...next, kind: 'goal' }]
+      this.objective = lost
+        ? 'Get back on the Loop'
+        : `Place ${place} of ${this.rivals.length + 1}, ${Math.max(0, Math.round(loop.length - total)).toLocaleString('en')} m to go`
+      yield
+    }
+    done(place)
+  }
+
+  private *street(): Script {
+    const g = this.game
+    const k = Math.min(4, g.raceWins)
+    let place = 4
+    const grid = [
+      { spec: 'coupe', lane: 1, pace: 35 + k * 1.8, corner: 17 + k * 1.6, color: '#f0efe9' },
+      { spec: k > 1 ? 'sport' : 'coupe', lane: 2, pace: 33 + k * 1.8, corner: 16 + k * 1.6, color: '#1f5f8b' },
+      { spec: 'sport', lane: 0, pace: 37 + k * 1.8, corner: 18 + k * 1.6, color: '#0f7d83' },
+    ]
+    // The third rival starts a row ahead, so its lane is the player's.
+    yield* this.lapOf(grid, (n) => (place = n))
+    const won = this.purse(place)
+    if (place === 1) g.raceWins++
+    g.hud.banner(
+      place === 1 ? 'You won' : `Place ${place}`,
+      ['', 'The next grid will be quicker.', 'So close.', 'On the board, at least.', 'Bring a faster car.'][place],
+      place === 1,
+    )
+    if (won) g.earn(won, 'Bay Loop')
+    g.save()
+  }
+
+  private *duel(): Script {
+    this.game.env.forced = 1
+    let place = 2
+    yield* this.lapOf([{ spec: 'sport', lane: 1, pace: 38, corner: 18, color: '#141518' }], (n) => (place = n))
+    if (place > 1) throw new Failed('Shiraishi crossed the line first.')
   }
 
   private *taxi(): Script {

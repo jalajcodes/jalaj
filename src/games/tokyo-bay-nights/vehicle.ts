@@ -344,7 +344,16 @@ const barGeo = new THREE.BoxGeometry(0.56, 0.16, 0.24)
 const tmp = new THREE.Vector3()
 const q0 = new THREE.Quaternion()
 
+export interface Tune {
+  engine: number
+  tyres: number
+  handling: number
+}
+
 export class Vehicle {
+  /** Road wetness from 0 to 1, shared by every car. */
+  static wet = 0
+  tune: Tune = { engine: 0, tyres: 0, handling: 0 }
   body: RAPIER.RigidBody
   group = new THREE.Group()
   pos = new THREE.Vector3()
@@ -377,7 +386,7 @@ export class Vehicle {
   color: string
   private steerNow = 0
   private still = 0
-  private lastVel = new THREE.Vector3()
+  lastVel = new THREE.Vector3()
   private wheels: { m: THREE.Mesh; x: number; z: number; y: number; spin: number; front: boolean }[] = []
   private tail: THREE.Mesh
   private bars: THREE.Mesh[] = []
@@ -476,6 +485,19 @@ export class Vehicle {
     this.paintMat.color.set(c)
   }
 
+  place(x: number, y: number, z: number, yaw: number) {
+    this.body.setTranslation({ x, y, z }, true)
+    this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true)
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true)
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true)
+    this.read()
+    this.prevPos.copy(this.pos)
+    this.prevQuat.copy(this.quat)
+    this.lastVel.set(0, 0, 0)
+    this.throttle = this.steer = this.flipped = 0
+    this.handbrake = false
+  }
+
   read() {
     const t = this.body.translation()
     const r = this.body.rotation()
@@ -513,8 +535,10 @@ export class Vehicle {
     const dead = this.wrecked || this.sunk
     const throttle = dead ? 0 : this.throttle
     const v = Math.abs(this.speed)
-    const maxSteer = 0.62 / (1 + v * 0.055)
-    this.steerNow = damp(this.steerNow, clamp(this.steer, -1, 1) * maxSteer, 9, dt)
+    const mod = this.tune
+    const maxSteer = 0.62 / (1 + v * (0.055 - mod.handling * 0.006))
+    this.steerNow = damp(this.steerNow, clamp(this.steer, -1, 1) * maxSteer, 9 + mod.handling * 1.5, dt)
+    const hold = s.grip * (1 + mod.tyres * 0.08) * (1 - Vehicle.wet * (0.24 - mod.tyres * 0.05))
     this.grounded = 0
     this.slip = 0
     const parked = this.driver === 'none'
@@ -559,7 +583,7 @@ export class Vehicle {
       const vf = pvx * fx + pvy * fy + pvz * fz
 
       const lock = this.handbrake && !w.front
-      const grip = s.grip * (lock ? 0.42 : 1)
+      const grip = hold * (lock ? 0.42 : 1)
       let side = -vl * m * 0.25 * (w.front ? 0.5 : 0.42)
       const cap = grip * Math.max(load, m * 2) * dt
       if (Math.abs(side) > cap) {
@@ -569,10 +593,10 @@ export class Vehicle {
       let drive = 0
       if (parked || (dead && v < 3) || (Math.abs(throttle) < 0.02 && v < 0.6)) drive = -vf * m * 0.25 * 0.35
       else if (throttle !== 0 && Math.sign(throttle) !== Math.sign(vf) && Math.abs(vf) > 1)
-        drive = Math.sign(throttle) * Math.abs(throttle) * m * 0.25 * 17 * dt
+        drive = Math.sign(throttle) * Math.abs(throttle) * m * 0.25 * (17 + mod.handling * 2) * dt
       else {
-        const top = throttle < 0 ? 11 : s.top
-        drive = throttle * m * 0.25 * s.acc * dt * Math.max(0, 1 - (v / top) ** 2.2)
+        const top = throttle < 0 ? 11 : s.top * (1 + mod.engine * 0.06)
+        drive = throttle * m * 0.25 * s.acc * (1 + mod.engine * 0.13) * dt * Math.max(0, 1 - (v / top) ** 2.2)
         drive -= vf * m * 0.25 * (throttle ? 0.0012 : 0.007)
       }
       if (lock) {

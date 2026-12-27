@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu'
 import {
+  attribute,
   cameraPosition,
   clamp as tclamp,
   dot,
@@ -26,18 +27,20 @@ import { clamp, WATER_Y, type V3 } from './core'
 
 type Key = { h: number; top: string; hor: string; sun: string; sunI: number; amb: number; night: number }
 const KEYS: Key[] = [
-  { h: 0, top: '#07101f', hor: '#16283a', sun: '#8fb2d9', sunI: 0.9, amb: 0.95, night: 1 },
-  { h: 5, top: '#101d33', hor: '#38465a', sun: '#8fb2d9', sunI: 0.8, amb: 0.95, night: 1 },
+  { h: 0, top: '#07101f', hor: '#16283a', sun: '#a9c4ea', sunI: 1.7, amb: 1.55, night: 1 },
+  { h: 5, top: '#101d33', hor: '#38465a', sun: '#8fb2d9', sunI: 1.5, amb: 1.5, night: 1 },
   { h: 6.5, top: '#3f6f94', hor: '#f0b48a', sun: '#ffb27a', sunI: 2.0, amb: 0.8, night: 0.35 },
   { h: 9, top: '#2f82b5', hor: '#c4dfe2', sun: '#fff0d6', sunI: 3.3, amb: 1.1, night: 0 },
   { h: 15, top: '#2c7fb0', hor: '#cfe2dc', sun: '#ffeccb', sunI: 3.4, amb: 1.1, night: 0 },
   { h: 17.8, top: '#3c7496', hor: '#f6c48c', sun: '#ffc27d', sunI: 3.1, amb: 0.95, night: 0.05 },
-  { h: 19.2, top: '#28496a', hor: '#e58a5c', sun: '#ff8f52', sunI: 1.9, amb: 1.15, night: 0.6 },
-  { h: 20.6, top: '#0c1a2f', hor: '#24384c', sun: '#8fb2d9', sunI: 0.85, amb: 1, night: 1 },
-  { h: 24, top: '#07101f', hor: '#16283a', sun: '#8fb2d9', sunI: 0.9, amb: 0.95, night: 1 },
+  { h: 19.2, top: '#28496a', hor: '#e58a5c', sun: '#ff8f52', sunI: 1.9, amb: 1.4, night: 0.6 },
+  { h: 20.6, top: '#0c1a2f', hor: '#24384c', sun: '#a9c4ea', sunI: 1.6, amb: 1.55, night: 1 },
+  { h: 24, top: '#07101f', hor: '#16283a', sun: '#a9c4ea', sunI: 1.7, amb: 1.55, night: 1 },
 ]
 
 export const uNight = uniform(0)
+export const uWet = uniform(0)
+const uRain = uniform(0)
 export const uTop = uniform(new THREE.Color())
 export const uHor = uniform(new THREE.Color())
 export const uSun = uniform(new THREE.Color())
@@ -50,6 +53,14 @@ export class Environment {
   private hemi = new THREE.HemisphereLight('#bcd6e6', '#8a7a62', 1)
   private fog = new THREE.Fog('#ccc', 140, 720)
   private sky: THREE.Mesh
+  /** How hard it is raining and how wet the roads are, both 0 to 1. */
+  rain = 0
+  wet = 0
+  /** A job or photo mode can fix the weather; null leaves it to change by itself. */
+  forced: number | null = null
+  private falling = false
+  private spell = 170
+  private drops: THREE.LineSegments
   private a = new THREE.Color()
   private b = new THREE.Color()
 
@@ -108,10 +119,48 @@ export class Environment {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000).rotateX(-Math.PI / 2), wm)
     water.position.y = WATER_Y
     scene.add(water)
+
+    const N = 5200
+    const base = new Float32Array(N * 6)
+    const tip = new Float32Array(N * 2)
+    for (let i = 0; i < N; i++) {
+      const at = [Math.random(), Math.random(), Math.random()]
+      base.set([...at, ...at], i * 6)
+      tip[i * 2 + 1] = 1
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(base, 3))
+    g.setAttribute('tip', new THREE.BufferAttribute(tip, 1))
+    const rm = new THREE.LineBasicNodeMaterial({ transparent: true, depthWrite: false, fog: false })
+    const o: any = positionLocal
+    const t: any = attribute('tip', 'float')
+    const size = vec3(46, 24, 46)
+    const fall: any = vec3(o.x.mul(46).add(time.mul(3)), o.y.mul(24).sub(time.mul(26)), o.z.mul(46))
+    const wrapped: any = fract(fall.sub(cameraPosition).div(size)).sub(0.5).mul(size).add(cameraPosition)
+    rm.positionNode = wrapped.add(vec3(-0.09, 0.8, 0).mul(t)) as any
+    rm.colorNode = mix(vec3(0.62, 0.72, 0.78), vec3(0.75, 0.85, 1), uNight) as any
+    rm.opacityNode = uRain.mul(0.34) as any
+    this.drops = new THREE.LineSegments(g, rm)
+    this.drops.frustumCulled = false
+    scene.add(this.drops)
+  }
+
+  private weather(dt: number) {
+    if ((this.spell -= dt) <= 0) {
+      this.falling = !this.falling
+      this.spell = this.falling ? 80 + Math.random() * 70 : 160 + Math.random() * 140
+    }
+    const want = this.forced ?? (this.falling ? 1 : 0)
+    this.rain += clamp(want - this.rain, -dt / 6, dt / 6)
+    this.wet += clamp((this.rain > 0.3 ? 1 : 0) - this.wet, -dt / 35, dt / 10)
+    uRain.value = this.rain
+    uWet.value = this.wet
+    this.drops.visible = this.rain > 0.01
   }
 
   update(dt: number, focus: V3, camera: THREE.Camera) {
     this.hour = (this.hour + dt / (this.night > 0.5 ? 60 : 30)) % 24
+    this.weather(dt)
     let i = 0
     while (KEYS[i + 1].h < this.hour) i++
     const k = KEYS[i],
@@ -120,15 +169,20 @@ export class Environment {
     const mixc = (x: string, y: string) => this.a.set(x).lerp(this.b.set(y), t)
     uTop.value.copy(mixc(k.top, m.top))
     uHor.value.copy(mixc(k.hor, m.hor))
+    const grey = this.a.set('#59666e').multiplyScalar(1 - (k.night + (m.night - k.night) * t) * 0.72)
+    uTop.value.lerp(grey, this.rain * 0.75)
+    uHor.value.lerp(grey, this.rain * 0.6)
     this.fog.color.copy(uHor.value)
+    this.fog.near = 140 - this.rain * 90
+    this.fog.far = 720 - this.rain * 260
     this.hemi.color.copy(uTop.value).lerp(uHor.value, 0.6)
     uSun.value.copy(mixc(k.sun, m.sun))
     this.sun.color.copy(uSun.value)
-    this.sun.intensity = k.sunI + (m.sunI - k.sunI) * t
+    this.sun.intensity = (k.sunI + (m.sunI - k.sunI) * t) * (1 - this.rain * 0.5)
     this.night = k.night + (m.night - k.night) * t
     uNight.value = this.night
     this.hemi.intensity = (k.amb + (m.amb - k.amb) * t) * 1.5
-    this.scene.environmentIntensity = 0.2 + 0.5 * (1 - this.night)
+    this.scene.environmentIntensity = 0.38 + 0.32 * (1 - this.night)
 
     const day = this.hour > 5.8 && this.hour < 19.9
     const f = day ? (this.hour - 5.8) / 14.1 : ((this.hour + 24 - 19.9) % 24) / 9.9

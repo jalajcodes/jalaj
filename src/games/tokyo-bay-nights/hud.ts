@@ -2,6 +2,7 @@ import { STATIONS } from './audio'
 import { PLACES, type City } from './city'
 import { HALF, ISLAND, PITCH, clamp, dist2, nodeAt } from './core'
 import type { Game } from './game'
+import { TRACK_Z } from './rail'
 import { WEAPONS } from './player'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -54,6 +55,30 @@ export class Hud {
     for (const r of city.map) {
       g.fillStyle = r.color
       g.fillRect(mx(r.x - r.w / 2), mx(r.z - r.d / 2), r.w * SCALE, r.d * SCALE)
+    }
+    const line = (pts: { x: number; z: number }[], closed: boolean, w: number, color: string, dash: number[] = []) => {
+      g.beginPath()
+      pts.forEach((p, i) => (i ? g.lineTo(mx(p.x), mx(p.z)) : g.moveTo(mx(p.x), mx(p.z))))
+      if (closed) g.closePath()
+      g.setLineDash(dash)
+      g.lineWidth = w * SCALE
+      g.strokeStyle = color
+      g.stroke()
+      g.setLineDash([])
+    }
+    const rail = [
+      { x: -312, z: TRACK_Z },
+      { x: 152, z: TRACK_Z },
+    ]
+    line(rail, false, 5, '#1a2124')
+    line(rail, false, 3, '#e9e4d6', [7, 7])
+    const { loop, ramps } = this.game.highway
+    for (const [w, color] of [
+      [15, '#10191c'],
+      [10, '#d98b3a'],
+    ] as const) {
+      line(loop.spots, true, w, color)
+      for (const r of ramps) line(r.spots, false, w * 0.7, color)
     }
     return c
   }
@@ -119,6 +144,12 @@ export class Hud {
       ['lighthouse', '灯', '#d9c7a0'],
       ['pier', '港', '#d9c7a0'],
       ['yard', '倉', '#d9c7a0'],
+      ['tune', '改', '#c79be0'],
+      ['race', '競', '#ffb23e'],
+      ['ramp', '入', '#7fd0a5'],
+      ['ramp2', '入', '#7fd0a5'],
+      ['kaigan', '駅', '#e9e4d6'],
+      ['minato', '駅', '#e9e4d6'],
     ]
     for (const [p, ch, color] of icons) {
       const P = PLACES[p]
@@ -130,7 +161,7 @@ export class Hud {
       g.font = `700 ${11 * dpr}px sans-serif`
       g.fillText(ch, sx, sy + dpr)
       if (names) {
-        const ty = sy + (p === 'shop' || p === 'wheel' ? -18 : 19) * dpr
+        const ty = sy + (p === 'shop' || p === 'wheel' || p === 'tune' ? -18 : 19) * dpr
         g.font = `600 ${13 * dpr}px Inter, sans-serif`
         g.lineWidth = 4 * dpr
         g.strokeStyle = '#10191c'
@@ -165,7 +196,7 @@ export class Hud {
 
   drawBig() {
     const c = this.big
-    this.draw(c, Math.min(c.clientWidth, c.clientHeight) / 850, -30, 0, 0, true)
+    this.draw(c, Math.min(c.clientWidth, c.clientHeight) / 1010, 0, 30, 0, true)
   }
 
   update(dt: number, prompt: string) {
@@ -193,10 +224,13 @@ export class Hud {
       this.set('radio', STATIONS[G.audio.station])
       $('carhealth').style.width = `${clamp(p.car.health, 0, 100)}%`
     }
-    this.show('weapon', !p.car)
+    const drift = G.drift
+    this.show('drift', drift.score > 40)
+    if (drift.score > 40) this.set('drift-n', Math.round(drift.score).toLocaleString('en'))
+    this.show('weapon', !p.car && !p.riding)
     this.set('gun', WEAPONS[p.weapon].name)
     this.set('ammo', p.weapon ? String(p.ammo[p.weapon]) : '')
-    this.show('cross', !p.car && p.weapon > 0)
+    this.show('cross', !p.car && !p.riding && p.weapon > 0)
     $('cross').classList.toggle('tight', p.aiming)
     this.set('prompt', prompt, true)
     this.show('prompt', !!prompt)

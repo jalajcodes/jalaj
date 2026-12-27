@@ -65,7 +65,7 @@ export const PROJECTS: Project[] = [
     slug: 'tokyo-bay-nights',
     name: 'Tokyo Bay Nights',
     blurb:
-      'An open-world driving game that runs in the browser: a neon port city with traffic, police chases, six jobs, taxi shifts and hidden daruma. No downloads, no asset files.',
+      'An open-world driving game that runs in the browser: a neon port city with police chases, twelve jobs, an expressway to race on, trains, rain and a photo mode. No downloads, no asset files.',
     year: 2026,
     stack: ['Three.js', 'WebGPU', 'WebAssembly', 'TypeScript'],
     live: 'https://jalaj.fyi/tokyo-bay-nights/',

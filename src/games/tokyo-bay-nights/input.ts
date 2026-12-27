@@ -24,6 +24,8 @@ export class Input {
   sensitivity = 1
   enabled = false
   touch = false
+  /** Ignores the mouse until the pointer is captured, so on-screen sliders stay usable. */
+  needLock = false
 
   constructor(private canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
@@ -35,7 +37,7 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code))
     addEventListener('blur', () => this.reset())
     addEventListener('mousemove', (e) => {
-      if (!this.enabled || this.touch) return
+      if (!this.enabled || this.touch || (this.needLock && !document.pointerLockElement)) return
       this.dx += e.movementX
       this.dy += e.movementY
     })
@@ -114,11 +116,20 @@ export class Input {
       b.addEventListener('pointerup', up)
       b.addEventListener('pointercancel', up)
     })
-    let look: { id: number; x: number; y: number } | null = null
+    type Finger = { id: number; x: number; y: number }
+    let look: Finger | null = null
+    let push: Finger | null = null
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') look = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      if (e.pointerType !== 'touch') return
+      if (look && this.needLock) push = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      else look = { id: e.pointerId, x: e.clientX, y: e.clientY }
     })
     addEventListener('pointermove', (e) => {
+      if (push?.id === e.pointerId) {
+        const unit = (v: number) => Math.max(-1, Math.min(1, v / 70))
+        this.stick = { x: unit(e.clientX - push.x), y: unit(push.y - e.clientY) }
+        return
+      }
       if (!look || e.pointerId !== look.id) return
       this.dx += (e.clientX - look.x) * 2.4
       this.dy += (e.clientY - look.y) * 2.4
@@ -127,6 +138,10 @@ export class Input {
     })
     const stop = (e: PointerEvent) => {
       if (look?.id === e.pointerId) look = null
+      if (push?.id === e.pointerId) {
+        push = null
+        end()
+      }
     }
     addEventListener('pointerup', stop)
     addEventListener('pointercancel', stop)

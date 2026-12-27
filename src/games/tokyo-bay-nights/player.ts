@@ -3,7 +3,8 @@ import { LAYER, RAPIER, STEP, WATER_Y, clamp, damp, groundY, groups, queryMask, 
 import type { Game } from './game'
 import { Human, MIKA } from './humans'
 import type { Frame } from './input'
-import { animate, tumble } from './people'
+import { tumble } from './people'
+import { TRACK_Z, type Rail } from './rail'
 import type { Vehicle } from './vehicle'
 
 export const WEAPONS = [
@@ -20,6 +21,7 @@ export class Player {
   prev = this.pos.clone()
   vel = new THREE.Vector3()
   car: Vehicle | null = null
+  riding: Rail | null = null
   health = 100
   armor = 0
   money = 150
@@ -56,8 +58,8 @@ export class Player {
     this.place(this.pos.x, this.pos.z)
   }
 
-  place(x: number, z: number, yaw = this.human.yaw) {
-    this.pos.set(x, groundY(x, z) + 0.05, z)
+  place(x: number, z: number, yaw = this.human.yaw, y = groundY(x, z)) {
+    this.pos.set(x, y + 0.05, z)
     this.prev.copy(this.pos)
     this.vel.set(0, 0, 0)
     this.vy = 0
@@ -121,6 +123,18 @@ export class Player {
     }
   }
 
+  board(r: Rail) {
+    this.riding = r
+    this.human.hidden = true
+  }
+  alight() {
+    const r = this.riding
+    if (!r) return
+    this.riding = null
+    this.human.hidden = false
+    this.place(r.x, TRACK_Z + 3.6, 0, 1.1)
+  }
+
   look(f: Frame, dt: number) {
     if (Math.abs(f.dx) + Math.abs(f.dy) > 0.0005) this.lookIdle = 0
     else this.lookIdle += dt
@@ -143,6 +157,12 @@ export class Player {
     if (this.hurtAt > 6 && this.health < 50 && this.health > 0) this.health += dt * 4
     const h = this.human
     const v = this.car
+    if (this.riding) {
+      this.pos.set(this.riding.x, 2.4, TRACK_Z)
+      this.vel.set(0, 0, 0)
+      this.sync()
+      return
+    }
     if (v) {
       v.throttle = f.y
       v.steer = -f.x
@@ -168,7 +188,7 @@ export class Player {
       this.vel.copy(h.vel)
       h.pos.copy(this.pos)
       h.pose = 'move'
-      animate(h, dt)
+      h.advance(dt)
       return
     }
 
@@ -208,10 +228,13 @@ export class Player {
 
     h.pos.copy(this.pos)
     h.vel.copy(this.vel)
+    const turn = wrapAngle(this.camYaw - h.yaw)
     h.pose = this.swimming ? 'swim' : this.aiming || (h.armed && f.fire) ? 'aim' : 'move'
     h.aimPitch = -this.camPitch + 0.1
     if (this.swimming) h.phase += dt * 3
-    animate(h, dt)
+    h.airborne = !this.onGround && !this.swimming && this.pos.y - this.floor() > 0.12
+    h.gaze = Math.abs(turn) < 1.9 ? clamp(turn, -1, 1) || 0.001 : 0.001
+    h.advance(dt)
     this.shoot(f)
   }
 
@@ -295,20 +318,22 @@ export class Player {
     else at.lerpVectors(this.prev, this.pos, alpha)
     this.human.pos.copy(at)
     const fast = v ? clamp(Math.abs(v.speed) / 50, 0, 1) : 0
-    const want = v ? v.spec.L * 0.75 + 3.1 + fast * 1.6 : this.aiming ? 2.1 : 4.6
+    const want = this.riding ? 17 : v ? v.spec.L * 0.75 + 3.1 + fast * 1.6 : this.aiming ? 2.1 : 4.6
     const cp = Math.cos(this.camPitch)
     const d = new THREE.Vector3(Math.sin(this.camYaw) * cp, -Math.sin(this.camPitch), Math.cos(this.camYaw) * cp)
     at.y += v ? 1.55 : this.swimming ? 1.5 : 1.62
-    if (!v) {
+    if (!v && !this.riding) {
       const s = this.aiming ? 0.62 : 0.3
       at.x -= Math.cos(this.camYaw) * s
       at.z += Math.sin(this.camYaw) * s
     }
     this.camDist = damp(this.camDist, want, 8, dt)
-    const hit = this.game.phys.cast(at.x, at.y, at.z, -d.x, -d.y, -d.z, this.camDist + 0.3, LAYER.WORLD)
+    const hit = this.riding
+      ? null
+      : this.game.phys.cast(at.x, at.y, at.z, -d.x, -d.y, -d.z, this.camDist + 0.3, LAYER.WORLD)
     const dist = hit ? Math.max(0.6, hit.timeOfImpact - 0.3) : this.camDist
     if (hit) this.camDist = Math.min(this.camDist, dist + 0.5)
-    if (!v) this.human.hidden = dist < 1
+    if (!v) this.human.hidden = !!this.riding || dist < 1
     cam.position.copy(at).addScaledVector(d, -dist)
     cam.position.y = Math.max(cam.position.y, WATER_Y + 0.5)
     const s = this.shake
