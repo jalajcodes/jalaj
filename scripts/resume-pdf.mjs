@@ -31,7 +31,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
   h1 { font-size: 20pt; margin: 0 0 2pt }
   .title { font-size: 11pt; margin: 0 0 3pt }
   .contact { margin: 0 0 6pt; font-size: 9.5pt }
-  h2 { font-size: 10.5pt; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid #000; margin: 10pt 0 4pt; padding-bottom: 1pt }
+  h2 { font-size: 10.5pt; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid #000; margin: 10pt 0 4pt; padding-bottom: 1pt; break-after: avoid-page }
   h3 { font-size: 10.5pt; margin: 6pt 0 0 }
   .meta { margin: 0 0 2pt }
   ul { margin: 2pt 0 0; padding-left: 15pt }

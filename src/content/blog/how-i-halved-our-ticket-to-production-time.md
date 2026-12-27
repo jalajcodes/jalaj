@@ -34,14 +34,14 @@ The deploy segment was smaller but had an outsized psychological cost. Developer
 
 ## What the agents do for the developer
 
-I have written about the [AgentCore architecture](/blog/agent-assisted-sdlc-on-bedrock-agentcore) separately, so I will keep this brief. The agents handle the mechanical parts of each stage:
+I have written about the [AgentCore architecture](/blog/agent-assisted-sdlc-on-bedrock-agentcore) separately, so I will keep this brief. The flow starts at an issue and stops at a pull request. In between, the agent does the mechanical parts:
 
-- **Code generation agent** scaffolds boilerplate, writes initial tests, and fills in repetitive patterns. The developer reviews and edits, not writes from scratch.
-- **Review agent** pre-checks the PR for type errors, style violations, test coverage gaps, and patterns we have flagged before. By the time a human reviewer opens the PR, the trivial issues are already fixed.
-- **Test agent** runs the full suite, identifies flaky tests, and reports coverage changes.
-- **Deploy agent** handles the promotion flow: develop to UAT to production, with the right merge strategy and the right checks at each step.
+- **Exploring.** It reads the issue and finds the code that has to change.
+- **Coding.** It scaffolds boilerplate, writes initial tests, and fills in repetitive patterns. The developer reviews and edits, not writes from scratch.
+- **Critiquing.** It checks its own change for type errors, style violations, test coverage gaps, and patterns we have flagged before. By the time a human reviewer opens the PR, the trivial issues are already fixed.
+- **Opening the pull request.** That is where it stops.
 
-Every stage has a human checkpoint. The agent proposes, the developer decides. No agent holds credentials or merges code on its own. This was deliberate. Trust in the system depends on the team knowing they are always in control.
+Everything after the pull request is still up to people: review, QA, merging and promoting to production. The agent proposes, the developer decides. No agent holds credentials or merges code on its own. This was deliberate. Trust in the system depends on the team knowing they are always in control.
 
 ## What changed
 
@@ -49,23 +49,25 @@ Every stage has a human checkpoint. The agent proposes, the developer decides. N
 
 **PR size went down.** When code generation handles the boilerplate, developers naturally scope their PRs tighter. Smaller PRs are faster to review, faster to test, and less risky to deploy.
 
-**Deploy frequency went up.** When deploying is a one-click approval instead of a manual process, people deploy more often. More frequent deploys mean smaller changesets, which mean fewer rollbacks.
-
-**Context-switching dropped.** The biggest win, and the hardest to measure. Developers stopped juggling "write code" and "chase deploy." They write, the agents handle the pipeline, and they move to the next ticket.
+**Context-switching dropped.** The biggest win, and the hardest to measure. Developers stopped juggling "write code" and "chase review comments." The small fixes are done before the pull request opens.
 
 ## The numbers
 
 Average cycle time went from roughly four days to roughly two. That is the "halved" claim, and it held over three months of measurement.
 
-Side effects: PR size dropped by about 40%. Review turnaround went from next-morning to same-hour. Deploy frequency went from 2-3 times a week to daily.
+Side effects: PR size dropped by about 40%. Review turnaround went from next-morning to same-hour.
 
-What did not improve: flaky tests. The agents run the tests, but they do not fix them. Cross-team dependencies also stayed slow. When a feature needs a change in another team's service, no amount of automation helps with the conversation.
+What did not improve: testing and deploying, because the flow does not reach them yet. Cross-team dependencies also stayed slow. When a feature needs a change in another team's service, no amount of automation helps with the conversation.
+
+## What comes next
+
+The flow ends at the pull request for now. I am building a QA agent that tests each change on separate infrastructure, so problems show up before a person spends time on them. Alongside it, I am working on separate infrastructure deployments for all our apps.
 
 ## What I would do differently
 
 **Instrument from day one.** We started measuring cycle time after we had already begun building the agent flow. Our "before" baseline is a few weeks of data, not months. If I did it again, I would run the measurement script for a quarter before changing anything.
 
-**Start with the smallest bottleneck.** We built the review agent first because it was the most visible pain. In hindsight, the deploy automation would have been cheaper to build and would have unlocked confidence faster.
+**Start with the smallest bottleneck.** We started with code and review because they were the most visible pain. In hindsight, deploy automation would have been cheaper to build and would have unlocked confidence faster.
 
 **Show the team their own data first.** The best way to get buy-in for process changes is to show people their own wait times. "You spent 11 hours last week waiting for reviews" is more persuasive than any architecture diagram.
 

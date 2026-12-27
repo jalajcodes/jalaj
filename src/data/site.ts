@@ -76,7 +76,7 @@ export const HEADLINE_SKILLS = [
 export const PROOF = [
   { n: '5+', label: 'years shipping production software' },
   { n: '2M+', label: 'users on a system I shipped to' },
-  { n: '75%', label: 'Google sign-up conversion' },
+  { n: '75%', label: 'more sign-ups after adding Google sign-up' },
   { n: '50%', label: 'less time from ticket to production for my team' },
 ]
 

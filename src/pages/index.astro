@@ -123,8 +123,8 @@ const tilts = ['-1.5deg', '1deg', '-0.6deg']
         <div class="mt-10 max-w-xl space-y-6 text-lg leading-relaxed">
           <p data-light>
             At HabitNu I lead across the stack and look after many of the company's crucial systems. I've connected
-            smart scales to the app, shipped an AI meal planner, run the billing product, and built an agent-assisted
-            delivery flow that halved our time from ticket to production.
+            smart scales to the app, shipped an AI meal planner, run the billing product, and built an agent flow that
+            turns an issue into a pull request, which halved our time from ticket to production.
           </p>
           <p data-light>
             Before that I spent two years at GreatLearning, on a system used by more than two million people. I added
@@ -186,6 +186,7 @@ const tilts = ['-1.5deg', '1deg', '-0.6deg']
             <p>{w.problem}</p>
             <p>{w.did}</p>
             <p class="text-lg text-fg">{w.result}</p>
+            {w.next && <p class="text-sm">{w.next}</p>}
             {w.href && (
               <a class="sweep inline-block text-brand" href={w.href}>
                 {w.hrefLabel} →

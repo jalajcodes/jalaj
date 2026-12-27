@@ -55,7 +55,7 @@ Each application had its own user table, its own session mechanism, and its own 
 
 The tricky cases: a user signs up with Google but already has an account with the same email (account linking). A user signs up on mobile and the OAuth redirect needs to deep-link back into the app. A user signs up during checkout and their cart needs to survive the redirect.
 
-We got to 75% sign-up conversion (meaning 75% of users who started the flow completed it) and 15,000 new users a month through the Google path alone.
+Sign-ups went up 75%, and the Google path alone brought in 15,000 new users a month.
 
 ## The audit tool
 

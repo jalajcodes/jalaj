@@ -12,10 +12,10 @@ const { type } = Astro.props
     xmlns="http://www.w3.org/2000/svg"
     class="w-full"
     role="img"
-    aria-label="Agent delivery flow: Ticket to Code to Review to Test to Deploy to Production"
+    aria-label="Agent flow: from an issue, AI explores the code, makes the change, checks it and opens a pull request. A person reviews and merges."
   >
     {/* flow boxes */}
-    {['Ticket', 'Code', 'Review', 'Test', 'Deploy', 'Prod'].map((label, i) => (
+    {['Issue', 'Explore', 'Code', 'Check', 'PR', 'Merge'].map((label, i) => (
       <>
         <rect
           x={i * 54 + 2}
@@ -46,28 +46,14 @@ const { type } = Astro.props
           />
         )}
         {i > 0 && i < 5 && (
-          <>
-            <text
-              x={i * 54 + 23}
-              y="68"
-              text-anchor="middle"
-              class="fill-brand/60"
-              font-size="6"
-              font-family="monospace"
-            >
-              AI
-            </text>
-            <text
-              x={i * 54 + 23}
-              y="18"
-              text-anchor="middle"
-              class="fill-muted"
-              font-size="5.5"
-              font-family="monospace"
-            >
-              ✓ human
-            </text>
-          </>
+          <text x={i * 54 + 23} y="68" text-anchor="middle" class="fill-brand/60" font-size="6" font-family="monospace">
+            AI
+          </text>
+        )}
+        {i === 5 && (
+          <text x={i * 54 + 23} y="68" text-anchor="middle" class="fill-muted" font-size="6" font-family="monospace">
+            human
+          </text>
         )}
       </>
     ))}

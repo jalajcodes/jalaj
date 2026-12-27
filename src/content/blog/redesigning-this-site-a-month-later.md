@@ -28,7 +28,7 @@ The score, lives and controls also moved into a single bar at the bottom. They w
 
 ## One project is not a job title
 
-The old hero said I build AI agents that take work from ticket to production. I did build that, but it is one thing I worked on, and the same line had spread to the resume, the search description and the share image. Anyone skimming would have thought it was all I do.
+The old hero said I build AI agents that take work from ticket to production. The flow I built stops at the pull request for now, so that was a stretch. It is also only one thing I worked on, and the same line had spread to the resume, the search description and the share image. Anyone skimming would have thought it was all I do.
 
 The hero now says I build web and mobile apps, and the systems behind them. The agent work is still there, as one case study among four.
 
