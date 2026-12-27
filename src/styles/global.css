@@ -11,7 +11,7 @@
   --muted: #5d646b;
   --line: #d9d5c8;
   --brand: #00917a;
-  --brand-ink: #00382f;
+  --brand-ink: #001a15;
   --hot: #d6200a;
   color-scheme: light;
 }
@@ -37,12 +37,14 @@
   --color-brand-ink: var(--brand-ink);
   --color-hot: var(--hot);
   --font-display: var(--font-righteous);
+  --font-serif: var(--font-instrument);
   --font-sans: var(--font-inter);
   --font-mono: var(--font-jetbrains);
 }
 
 @layer base {
-  html {
+  /* Only once loaded: a link to /#contact from another page should land there, not scroll through the whole page. */
+  html.loaded {
     scroll-behavior: smooth;
   }
   body {
@@ -56,6 +58,18 @@
     outline: 2px solid var(--brand);
     outline-offset: 3px;
     border-radius: 4px;
+  }
+}
+
+@layer components {
+  .wrap {
+    @apply mx-auto max-w-6xl px-5 sm:px-8;
+  }
+  .label {
+    @apply font-mono text-[11px] tracking-[0.16em] text-muted uppercase;
+  }
+  .chip {
+    @apply rounded-full border border-line px-3 py-1 font-mono text-[11px] tracking-wide text-muted uppercase;
   }
 }
 
@@ -328,21 +342,12 @@ html.intro-run #preloader {
   }
 }
 
-/* ---------- Skill field (cursor-reactive letters, reborn from the old About page) ---------- */
-.skill {
-  --d: 0;
-  display: inline-block;
-  opacity: calc(0.55 + var(--d) * 0.45);
-  transform: scale(calc(1 + var(--d) * 0.4));
-  color: color-mix(in srgb, var(--brand) calc(var(--d) * 100%), var(--fg));
-  transition: color 200ms linear;
-  will-change: transform;
-}
-
-/* ---------- Footer wordmark ---------- */
+/* ---------- Outlined words (hero surname, footer wordmark) ---------- */
+/* Filled with the page colour and stroked behind the fill, so the stroke never eats into the letters. */
 .outline-text {
-  -webkit-text-stroke: 1.5px var(--line);
-  color: transparent;
+  -webkit-text-stroke: 3px var(--stroke, var(--line));
+  paint-order: stroke fill;
+  color: var(--bg);
 }
 .outline-text .ci.bounce {
   animation-name: rubber-outline;
@@ -375,6 +380,94 @@ html.intro-run #preloader {
   100% {
     transform: scale3d(1, 1, 1);
   }
+}
+
+/* ---------- Home page ---------- */
+.hero-grid {
+  background-image:
+    linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse at 50% 45%, rgb(0 0 0 / 0.55), transparent 75%);
+}
+.pulse-dot {
+  @apply inline-block size-2 rounded-full bg-brand;
+  animation: pulse-dot 2.4s ease-out infinite;
+}
+@keyframes pulse-dot {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--brand) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+.caret {
+  display: inline-block;
+  width: 0.55em;
+  height: 1.15em;
+  vertical-align: -0.2em;
+  background: var(--brand);
+  animation: caret 1.1s steps(2, jump-none) infinite;
+}
+@keyframes caret {
+  to {
+    opacity: 0;
+  }
+}
+.marquee-rev {
+  animation-direction: reverse;
+}
+.lit {
+  transition: opacity 300ms;
+}
+.lit.dim {
+  opacity: 0.25;
+}
+
+/* The writing band is paper in both themes, so it sets its own tokens. */
+.paper {
+  --bg: #efe9db;
+  --bg-soft: #fbf8f0;
+  --fg: #1c1f1e;
+  --muted: #5c5f59;
+  --line: #d5cebc;
+  --brand: #006b5a;
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--fg);
+}
+.index-card {
+  background: var(--bg-soft);
+  border-top: 3px solid var(--hot);
+  box-shadow: 0 12px 28px -14px rgb(40 30 10 / 0.4);
+  rotate: var(--tilt, 0deg);
+  transition:
+    rotate 350ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    translate 350ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.index-card:hover,
+.index-card:focus-visible {
+  rotate: 0deg;
+  translate: 0 -6px;
+}
+
+/* Card strip: swipeable by default. The script on the home page adds .pinned, which holds the strip in place while
+   scrolling down moves it sideways. */
+.strip-view {
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.strip-view > ul > li {
+  scroll-snap-align: center;
+}
+.pinned .strip-stick {
+  position: sticky;
+  top: 4rem;
+  min-height: calc(100svh - 4rem);
+}
+.pinned .strip-view {
+  overflow: visible;
 }
 
 /* ---------- Prose ---------- */
@@ -418,7 +511,7 @@ html.intro-run #preloader {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
+  html.loaded {
     scroll-behavior: auto;
   }
   *,
@@ -472,9 +565,6 @@ html.disco {
     transform: rotate(360deg);
   }
 }
-.skill[data-note] {
-  cursor: pointer;
-}
 @media (prefers-reduced-motion: reduce) {
   html.disco,
   #logo:hover .logo-orbit::after {
@@ -483,28 +573,6 @@ html.disco {
 }
 
 /* ---------- Print: just the content ---------- */
-/* Landing on /about#contact (from "Get in touch") pulses the block, then leaves a soft glow on it.
-   Only box-shadow is used, so nothing in the layout moves. */
-#contact {
-  border-radius: 0.75rem;
-}
-#contact:target {
-  background: color-mix(in oklab, var(--color-brand) 10%, transparent);
-  box-shadow: 0 0 0 0.6rem color-mix(in oklab, var(--color-brand) 10%, transparent);
-  animation: contact-pulse 1.6s ease-in-out 0.3s infinite;
-}
-@keyframes contact-pulse {
-  50% {
-    background: color-mix(in oklab, var(--color-brand) 24%, transparent);
-    box-shadow: 0 0 0 0.6rem color-mix(in oklab, var(--color-brand) 24%, transparent);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #contact:target {
-    animation: none;
-  }
-}
-
 @media print {
   header,
   footer,
@@ -519,6 +587,26 @@ html.disco {
   html,
   body {
     background: #fff !important;
+    color: #000 !important;
+  }
+  :root[data-theme] {
+    color-scheme: light; /* Chrome paints the page margins from this, not from the background */
+    --bg: #fff;
+    --bg-soft: #fff;
+    --fg: #000;
+    --muted: #333;
+    --line: #999;
+    --brand: #005c4d;
+  }
+  [data-reveal],
+  .rise,
+  .ch {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .outline-text {
+    -webkit-text-stroke: 0;
     color: #000 !important;
   }
   main {

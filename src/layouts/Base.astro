@@ -18,6 +18,8 @@ interface Props {
   published?: Date
   tags?: string[]
   jsonLd?: object
+  /** Let the page lay out its own full-width sections (each one uses .wrap for its gutters). */
+  bleed?: boolean
 }
 const {
   title,
@@ -28,6 +30,7 @@ const {
   tags = [],
   jsonLd,
   ogImage,
+  bleed = false,
 } = Astro.props
 const fullTitle = title ? `${title} · ${SITE.title}` : `${SITE.title} · ${SITE.tagline}`
 const canonical = new URL(Astro.url.pathname, SITE.url)
@@ -43,6 +46,7 @@ const imageAlt = 'Jalaj Gupta, Lead Software Development Engineer from Bengaluru
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <Font cssVariable="--font-righteous" preload />
+    <Font cssVariable="--font-instrument" preload />
     <Font cssVariable="--font-inter" preload />
     <Font cssVariable="--font-jetbrains" preload />
     <link rel="canonical" href={canonical} />
@@ -89,11 +93,17 @@ const imageAlt = 'Jalaj Gupta, Lead Software Development Engineer from Bengaluru
             bot ||
             sessionStorage.getItem('jj-intro') ||
             matchMedia('(prefers-reduced-motion: reduce)').matches ||
-            location.pathname !== '/'
+            location.pathname !== '/' ||
+            location.hash // a link to a section goes straight there
           d.classList.add(skip ? 'intro-done' : 'intro-run')
         } catch (e) {
           d.classList.add('intro-done')
         }
+        addEventListener('load', function () {
+          setTimeout(function () {
+            d.classList.add('loaded')
+          }, 100)
+        })
       })()
       // Double-click the logo to replay the intro. This lives in the head and listens on the document so it is
       // ready before anything can be clicked. The logo is a link: the first click may already be navigating when
@@ -153,10 +163,10 @@ const imageAlt = 'Jalaj Gupta, Lead Software Development Engineer from Bengaluru
     <Preloader />
     <Blob />
     <Header />
-    <main class="mx-auto w-full max-w-5xl flex-1 px-5 pt-12 sm:pt-16">
+    <main class:list={['w-full flex-1', !bleed && 'wrap pt-12 sm:pt-16']}>
       <slot />
     </main>
-    <Footer />
+    <Footer class={bleed ? '' : 'mt-24'} />
     <script>
       import '../scripts/sfx'
     </script>

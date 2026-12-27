@@ -1,10 +1,10 @@
 // The resume page. Taken from Jalaj's PDF resume plus what has happened since (AI agents work, PostDaily, this site).
 // Edit here and bump `updated`.
 export const RESUME = {
-  updated: '2026-11-28',
+  updated: '2026-12-24',
   title: 'Lead Software Development Engineer · AI-first fullstack',
   profile:
-    'Lead software engineer in Bengaluru, India who builds AI agents and the products around them end to end: React on the front, Node and APIs on the back, shipped on AWS and Cloudflare. Passionate about open source, project architecture and user experience.',
+    'Lead software engineer in Bengaluru, India working across the whole stack: React on the front, Node and APIs on the back, shipped on AWS and Cloudflare. Recent work includes AI features and agent workflows. Passionate about open source, project architecture and user experience.',
   available: 'Looking for a full-time remote lead role; open to freelance and other roles.',
   skills: [
     {
@@ -31,7 +31,7 @@ export const RESUME = {
       when: 'September 2023 to present (Lead since 2025)',
       points: [
         'Lead engineer working across the whole stack, responsible for many of the company’s crucial systems.',
-        'Built an autonomous agent flow for the full software delivery lifecycle, from ticket to production, on Amazon Bedrock AgentCore, cutting delivery time by half.',
+        'Built an agent-assisted software delivery flow on Amazon Bedrock AgentCore, with human checkpoints at every stage, cutting the time from ticket to production by half.',
         'Integrated Bluetooth and Wi-Fi smart scales with the app, giving users a full body composition analysis.',
         'Deployed full applications on AWS using Terraform, built to handle users at scale.',
         'Used AI and LLMs to create a full-fledged meal planner application.',

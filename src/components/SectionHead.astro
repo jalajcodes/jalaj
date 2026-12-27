@@ -1,0 +1,15 @@
+---
+interface Props {
+  n: string
+  name: string
+  note?: string
+}
+const { n, name, note } = Astro.props
+---
+
+<div class="label flex justify-between gap-6 border-b border-line pb-5 print:pb-1">
+  <p>
+    <span class="text-brand">{n}</span> / {name}
+  </p>
+  {note && <p class="text-right">{note}</p>}
+</div>

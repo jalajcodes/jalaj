@@ -2,17 +2,14 @@ export const SITE = {
   title: 'Jalaj Gupta',
   tagline: 'Lead Software Development Engineer in Bengaluru, India',
   description:
-    'Jalaj Gupta is a Lead Software Development Engineer from Bengaluru, India. AI agents on AWS Bedrock AgentCore, fullstack engineering across React, Node and cloud infrastructure.',
+    'Jalaj Gupta is a Lead Software Development Engineer from Bengaluru, India. Fullstack engineering across React, Node and AWS, with recent work on AI features and agent workflows.',
   url: 'https://jalaj.fyi',
 }
-
-// Facts about the GitHub account (jalajcodes), checked on 2026-11-27.
-export const GITHUB_FACTS = { since: 2016, publicRepos: 93 }
 
 export const NAV = [
   { href: '/projects', label: 'Projects' },
   { href: '/blog', label: 'Writing' },
-  { href: '/about', label: 'About' },
+  { href: '/#about', label: 'About' },
   { href: '/resume', label: 'Resume' },
 ]
 
@@ -60,26 +57,8 @@ export const SKILLS = [
   'D1',
 ]
 
-// One-liners shown when a skill is clicked on the About page. Only things that are true and checkable are listed;
-// a skill without a note is simply not clickable.
-export const SKILL_NOTES: Record<string, string> = {
-  'Amazon Bedrock': 'Where my agent work runs. See the post on the agent-assisted SDLC.',
-  'Bedrock AgentCore': 'Used to build an agent-assisted software development flow. There is a post about it.',
-  Astro: 'This site is built with Astro.',
-  Tailwind: 'Every style on this site is Tailwind v4.',
-  'Cloudflare Workers': 'Serves this site and the leaderboard API.',
-  D1: 'Stores the Shoot the page scores.',
-  SQLite: 'The engine under D1, so the leaderboard is SQLite.',
-  Gatsby: 'The old version of this site. It lives on the gatsby-legacy branch.',
-  TypeScript: 'This whole site, the game and the Worker are TypeScript.',
-}
-
 // The short list shown in the home page marquee: things I can back up with work. The full list is SKILLS.
 export const HEADLINE_SKILLS = [
-  'AI agents',
-  'Amazon Bedrock AgentCore',
-  'MCP',
-  'RAG',
   'TypeScript',
   'React',
   'Node.js',
@@ -87,6 +66,10 @@ export const HEADLINE_SKILLS = [
   'Terraform',
   'PostgreSQL',
   'Cloudflare Workers',
+  'AI agents',
+  'Amazon Bedrock AgentCore',
+  'MCP',
+  'RAG',
 ]
 
 // Numbers from my resume, shown under the home page hero.
@@ -94,5 +77,35 @@ export const PROOF = [
   { n: '5+', label: 'years shipping production software' },
   { n: '2M+', label: 'users on a system I shipped to' },
   { n: '75%', label: 'Google sign-up conversion' },
-  { n: '50%', label: 'less time from ticket to production' },
+  { n: '50%', label: 'less time from ticket to production for my team' },
+]
+
+export const STATUS = 'Open to remote lead roles'
+
+// What a team gets when I join: the card strip on the home page.
+export const BRINGS = [
+  {
+    title: 'End-to-end ownership',
+    desc: 'I take a feature from design through backend, frontend, infrastructure and monitoring. No handoffs needed.',
+  },
+  {
+    title: 'AI in production',
+    desc: 'I shipped an AI meal planner to users, built an agent-assisted delivery flow for my team, and use AI in my own products.',
+  },
+  {
+    title: 'Cloud infrastructure',
+    desc: 'AWS, Terraform, CI/CD pipelines. I deploy and scale what I build: ECS, Lambda, D1, Workers, the lot.',
+  },
+  {
+    title: 'Quality and observability',
+    desc: 'Error tracking, structured logging, alerting. I set up the systems that catch problems before users do.',
+  },
+  {
+    title: 'Team multiplier',
+    desc: 'Code reviews, pair programming, hiring interviews, onboarding docs. I make the people around me faster.',
+  },
+  {
+    title: 'Fast, iterative shipping',
+    desc: 'Small PRs, feature flags, quick feedback loops. I ship often and course-correct from real data.',
+  },
 ]

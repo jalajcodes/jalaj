@@ -16,7 +16,7 @@ export interface Work {
 
 export const WORK: Work[] = [
   {
-    title: 'Agents for the whole delivery flow',
+    title: 'An agent-assisted delivery flow',
     org: 'HabitNu',
     when: '2025 to now',
     problem: 'Getting a ticket all the way to production took too long.',

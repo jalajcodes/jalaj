@@ -68,4 +68,4 @@ Burnout is not a badge of honour. I burned out once, badly, and it took months t
 
 Five years is both a long time and no time at all. I have learned enough to know how much I do not know. And I am still shipping, still learning, still writing about it.
 
-If any of this resonated, I am looking for a full-time remote lead role. The details are on my [About page](/about#contact).
+If any of this resonated, I am looking for a full-time remote lead role. The details are on my [home page](/#contact).

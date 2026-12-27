@@ -1,80 +1,82 @@
 ---
 import Base from '../layouts/Base.astro'
-import Chars from '../components/Chars.astro'
+import PageHead from '../components/PageHead.astro'
 import ProjectCard from '../components/ProjectCard.astro'
+import SectionHead from '../components/SectionHead.astro'
 import { PROJECTS, repoUrl } from '../data/projects'
 
 const featured = PROJECTS.filter((p) => p.featured)
 const archive = PROJECTS.filter((p) => !p.featured)
+const since = Math.min(...PROJECTS.map((p) => p.year))
 ---
 
 <Base
+  bleed
   title="Projects"
   description="Things Jalaj Gupta has built: PostDaily, a fullstack home-rental app, a cache API, a MERN app and more."
 >
   <div data-pagefind-body>
-    <h1 class="font-display text-[clamp(3rem,10vw,6.5rem)] leading-none">
-      <Chars text="Projects" />
-    </h1>
-    <p class="rise mt-6 max-w-2xl text-lg text-muted" style="--d:400ms">
-      The things I build on my own: products, experiments and things I made to learn. My work at HabitNu is on the{' '}
-      <a class="sweep text-fg" href="/#work">
-        home page
-      </a>
-      ; the code here is open source on{' '}
-      <a class="sweep text-fg" href="https://github.com/jalajcodes" target="_blank" rel="noopener noreferrer">
-        GitHub
-      </a>
-      .
-    </p>
+    <PageHead solid="Side" outlined="projects" label="After hours" note={`${PROJECTS.length} projects since ${since}`}>
+      <div class="flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
+        <p class="max-w-sm font-serif text-3xl leading-[1.1] italic sm:text-4xl">
+          products, experiments and things I made to learn.
+        </p>
+        <p class="max-w-sm text-muted">
+          My work at HabitNu is on the{' '}
+          <a class="sweep text-fg" href="/#work">
+            home page
+          </a>
+          . The code here is open source on{' '}
+          <a class="sweep text-fg" href="https://github.com/jalajcodes">
+            GitHub
+          </a>
+          .
+        </p>
+      </div>
+    </PageHead>
 
-    <section class="mt-14 grid gap-5 sm:grid-cols-2" aria-labelledby="featured-projects">
-      <h2 id="featured-projects" class="sr-only">
-        Featured projects
-      </h2>
-      {featured.map((p, i) => (
-        <ProjectCard project={p} big={i === 0} delay={i * 70} />
-      ))}
+    <section class="wrap py-20 md:py-28">
+      <SectionHead n="01" name="Featured" note="Live now" />
+      <h2 class="sr-only">Featured projects</h2>
+      <div class="mt-10 grid gap-5 md:grid-cols-2">
+        {featured.map((p, i) => (
+          <ProjectCard project={p} wide={i === 0 || i === featured.length - 1} />
+        ))}
+      </div>
     </section>
 
-    <details class="group mt-20">
-      <summary class="mb-6 flex cursor-pointer list-none items-center gap-3 font-display text-3xl marker:hidden sm:text-4xl [&::-webkit-details-marker]:hidden">
-        More from the archive
-        <span class="font-mono text-sm text-muted">
-          ({archive.length}) <span class="inline-block transition-transform group-open:rotate-90">→</span>
-        </span>
-      </summary>
-      <ul class="divide-y divide-line border-y border-line">
-        {archive.map((p, i) => (
+    <section class="wrap pb-24 md:pb-36">
+      <SectionHead n="02" name="Archive" note={`${archive.length} more`} />
+      <h2 class="mt-12 font-display text-5xl leading-none sm:text-7xl" data-reveal>
+        How I <span class="font-serif font-normal tracking-normal text-brand italic">got here.</span>
+      </h2>
+      <ul class="mt-12 border-b border-line">
+        {archive.map((p) => (
           <li
             data-reveal
-            style={`--d:${(i % 6) * 50}ms`}
-            class="group grid gap-1 px-2 py-4 sm:grid-cols-[4rem_14rem_1fr_auto] sm:items-baseline sm:gap-5"
+            class="group grid gap-x-8 gap-y-2 border-t border-line py-6 md:grid-cols-[3.5rem_1fr_1.4fr_7rem] md:items-baseline"
           >
-            <span class="font-mono text-xs text-muted">{p.year}</span>
-            <a
-              href={p.live ?? repoUrl(p.slug)}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="font-display text-xl transition-colors group-hover:text-brand"
-            >
-              {p.name}
-              {p.stars ? <span class="ml-2 font-mono text-xs text-muted">★ {p.stars}</span> : null}
-            </a>
-            <span class="text-sm text-muted">{p.blurb}</span>
-            <span class="flex gap-4 font-mono text-xs">
+            <span class="label">{p.year}</span>
+            <h3 class="font-display text-2xl leading-tight break-words transition-colors group-hover:text-brand sm:text-3xl">
+              <a href={p.live ?? repoUrl(p.slug)}>{p.name}</a>
+              {p.stars ? (
+                <span class="ml-2 font-mono text-xs font-normal tracking-normal text-muted">★ {p.stars}</span>
+              ) : null}
+            </h3>
+            <p class="text-muted">{p.blurb}</p>
+            <p class="flex gap-5 text-sm md:justify-end">
               {p.live && (
-                <a class="sweep text-brand" href={p.live} target="_blank" rel="noopener noreferrer">
-                  Live
+                <a class="sweep text-brand" href={p.live} aria-label={`${p.name}, live`}>
+                  Live ↗
                 </a>
               )}
-              <a class="sweep" href={repoUrl(p.slug)} target="_blank" rel="noopener noreferrer">
-                Code
+              <a class="sweep" href={repoUrl(p.slug)} aria-label={`${p.name}, code`}>
+                Code ↗
               </a>
-            </span>
+            </p>
           </li>
         ))}
       </ul>
-    </details>
+    </section>
   </div>
 </Base>
