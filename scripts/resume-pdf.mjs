@@ -44,7 +44,7 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
 <p class="contact">${CONTACT.map(esc).join(' | ')}</p>
 
 <h2>Summary</h2>
-<p>${esc(RESUME.profile)} ${esc(RESUME.available)}</p>
+<p>${esc(RESUME.profile)}</p>
 
 <h2>Experience</h2>
 ${RESUME.experience

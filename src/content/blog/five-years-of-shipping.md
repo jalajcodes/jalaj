@@ -56,8 +56,6 @@ I built an agent-assisted software delivery flow on Amazon Bedrock AgentCore, in
 
 **Remote work is a skill.** It requires deliberate over-communication, clear writing, and the discipline to manage your own energy. It is not "working from home"; it is a different way of working that you have to learn.
 
-**Look before you need to.** The best time to look for a job is when you do not need one. You negotiate better, you interview calmer, and you pick the role instead of the role picking you. But the second-best time is now.
-
 ## The things nobody tells you
 
 Imposter syndrome does not go away. I have been doing this for five years, I lead a team, and I still sometimes feel like I am faking it. The difference is I have learned to build despite the feeling, not wait for it to pass.
@@ -67,5 +65,3 @@ The senior engineer you admire also Googles basic things. They just Google faste
 Burnout is not a badge of honour. I burned out once, badly, and it took months to recover. Rest is not weakness, it is strategy. The best code I have ever written came after a weekend where I did not think about code at all.
 
 Five years is both a long time and no time at all. I have learned enough to know how much I do not know. And I am still shipping, still learning, still writing about it.
-
-If any of this resonated, I am looking for a full-time remote lead role. The details are on my [home page](/#contact).

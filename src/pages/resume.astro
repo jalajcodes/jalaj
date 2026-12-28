@@ -25,7 +25,6 @@ const ld = graph(
       occupationLocation: { '@type': 'Country', name: 'India' },
     })),
     knowsAbout: RESUME.skills.flatMap((g) => g.items),
-    seeks: 'Full-time remote lead role; also open to freelance and other roles',
     subjectOf: {
       '@type': 'DigitalDocument',
       name: 'Resume (PDF)',
@@ -100,10 +99,6 @@ const updated = fmtDate(new Date(RESUME.updated), true).replace(/ \d+,/, '')
         <h2 class="sr-only">Profile</h2>
         <p class="mt-10 max-w-4xl text-2xl leading-snug font-medium tracking-tight sm:text-4xl sm:leading-[1.2] print:mt-1 print:text-xs print:font-normal">
           {RESUME.profile}
-        </p>
-        <p class="mt-6 flex items-center gap-3 text-brand print:mt-1 print:text-xs">
-          <span class="pulse-dot shrink-0 print:!hidden"></span>
-          {RESUME.available}
         </p>
       </section>
 

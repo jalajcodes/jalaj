@@ -15,7 +15,7 @@ The obvious objection: there is nothing to protect. No session cookies to steal,
 Three reasons I did it anyway:
 
 1. **It protects visitors.** If someone injects a script through a dependency or a CDN compromise, CSP blocks it. The user does not get redirected to a phishing page.
-2. **It signals competence.** A hiring manager who opens DevTools and sees security headers notices. Recruiters might not check, but the engineer interviewing you might.
+2. **It signals competence.** An engineer who opens DevTools and sees security headers notices.
 3. **It is free.** On Cloudflare, security headers are a text file. No service to configure, no middleware to install, no cost.
 
 ## The setup on Cloudflare

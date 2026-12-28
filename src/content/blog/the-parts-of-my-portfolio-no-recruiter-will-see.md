@@ -1,16 +1,16 @@
 ---
-title: 'The parts of my portfolio no recruiter will see'
+title: 'The parts of my portfolio most people never see'
 emoji: '🎮'
 description: 'The hidden whimsy in jalaj.fyi: a Konami code, disco mode, an Asteroids game that eats the page, and letters that squish when you touch them.'
 date: 2026-12-13
 tags: [meta, ux, fun]
 ---
 
-A portfolio is a first impression. First impressions are emotional. The hire-me content on jalaj.fyi is front and centre: case studies, proof numbers, a resume page, a clear call to action. But underneath all of that, there is a layer of hidden whimsy that most visitors will never find. Here is what is in there and why.
+A portfolio is a first impression. First impressions are emotional. The serious content on jalaj.fyi is front and centre: case studies, proof numbers, a resume page, a clear call to action. But underneath all of that, there is a layer of hidden whimsy that most visitors will never find. Here is what is in there and why.
 
 ## The rule
 
-Whimsy should reward curiosity, not punish skimming. None of the hidden features interfere with the main purpose of the site. A recruiter who spends thirty seconds scanning the page gets the professional pitch. Someone who sticks around and pokes at things gets a surprise.
+Whimsy should reward curiosity, not punish skimming. None of the hidden features interfere with the main purpose of the site. Someone who spends thirty seconds scanning the page sees the work. Someone who sticks around and pokes at things gets a surprise.
 
 ## Shoot the page
 
@@ -78,6 +78,6 @@ All of it is Web Audio API. No audio files are loaded. The synthesis code is in 
 
 A portfolio covered in projects and case studies proves you can build software. The hidden features prove something different: you care about craft. You think about how things feel, not just whether they work. You can build a physics engine, a sound synthesiser and a database-backed leaderboard for fun.
 
-It is also a conversation starter. In every interview where someone has actually visited my site, the game comes up. That is an opening I would not get from a project list.
+It is also a conversation starter. When someone has actually visited my site, the game comes up. That is an opening I would not get from a project list.
 
-The hidden stuff is not the reason someone hires you. But it might be the reason they remember you at the end of a day spent reviewing ten identical portfolios.
+The hidden stuff is not the reason someone visits. But it might be the reason they remember the site.

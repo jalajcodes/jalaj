@@ -80,7 +80,7 @@ export const PROOF = [
   { n: '50%', label: 'less time from ticket to production for my team' },
 ]
 
-export const STATUS = 'Open to remote lead roles'
+export const STATUS = 'Building at HabitNu'
 
 // What a team gets when I join: the card strip on the home page.
 export const BRINGS = [

@@ -5,7 +5,6 @@ export const RESUME = {
   title: 'Lead Software Development Engineer · AI-first fullstack',
   profile:
     'Lead software engineer in Bengaluru, India working across the whole stack: React on the front, Node and APIs on the back, shipped on AWS and Cloudflare. Recent work includes AI features and agent workflows. Passionate about open source, project architecture and user experience.',
-  available: 'Looking for a full-time remote lead role; open to freelance and other roles.',
   skills: [
     {
       group: 'AI',

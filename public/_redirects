@@ -2,3 +2,5 @@
 # /about#contact links still land on Contact.
 /about / 301
 /about/ / 301
+/blog/building-a-portfolio-that-gets-you-hired /blog/ 302
+/blog/building-a-portfolio-that-gets-you-hired/ /blog/ 302
