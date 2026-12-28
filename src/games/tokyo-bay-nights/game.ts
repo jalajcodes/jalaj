@@ -4,6 +4,7 @@ import { City, PLACES } from './city'
 import { HALF, LAYER, Physics, STEP, dist2, groundY, pick, rand, wrapAngle } from './core'
 import { Effects } from './effects'
 import { Environment } from './environment'
+import { Ghost, type Rival } from './ghost'
 import { Highway } from './highway'
 import type { Hud } from './hud'
 import { Batch } from './geo'
@@ -31,7 +32,10 @@ interface Pickup {
 export interface Lap {
   time: number
   car: string
+  /** 0 for a shadow race. */
   place: number
+  /** The recorded path, for shadow races. */
+  tape?: string
 }
 interface Save {
   laps?: Lap[]
@@ -78,6 +82,7 @@ export class Game {
   police!: Police
   missions!: Missions
   highway!: Highway
+  ghost!: Ghost
   rail!: Rail
   humans: Human[] = []
   vehicles: Vehicle[] = []
@@ -100,7 +105,7 @@ export class Game {
   onGarage = () => {}
   /** Called when a Bay Loop race starts, and when its lap is finished. */
   onRace = () => {}
-  onLap = (_: Lap) => {}
+  onLap = (_: Lap, _rival?: Rival) => {}
   time = 0
   /** True while a fade, arrest or hospital scene is running, when nothing can hurt or chase the player. */
   busy = false
@@ -131,6 +136,7 @@ export class Game {
     this.city = new City(this.scene, this.phys)
     this.highway = new Highway(this.scene, this.phys, this.city.asphalt)
     this.rail = new Rail(this.scene, this.phys)
+    this.ghost = new Ghost(this.scene)
     this.phys.world.step()
     await progress(0.65, 'Opening the shops')
     this.fx = new Effects(this.scene)
@@ -184,10 +190,10 @@ export class Game {
       localStorage.setItem(SAVE, JSON.stringify(s))
     } catch {}
   }
-  addLap(lap: Lap) {
+  addLap(lap: Lap, rival?: Rival) {
     this.laps = [...this.laps, lap].sort((a, b) => a.time - b.time).slice(0, 5)
     this.save()
-    this.onLap(lap)
+    this.onLap(lap, rival)
   }
   static wipe() {
     try {
@@ -793,6 +799,7 @@ export class Game {
       p.camera(this.camera, alpha, dt)
       this.collect(dt)
     }
+    this.ghost.render(alpha, p.pos, this.camera.position)
     this.city.update(dt)
     this.fx.update(dt)
     this.env.update(dt, this.demo ? new THREE.Vector3() : p.pos, this.camera)

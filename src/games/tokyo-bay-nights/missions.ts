@@ -2,11 +2,13 @@ import * as THREE from 'three/webgpu'
 import { PLACES } from './city'
 import { STEP, clamp, dist2, groundY, nodeAt } from './core'
 import type { Game } from './game'
+import type { Rival } from './ghost'
 import type { Human } from './humans'
 import { lapTime } from './laps'
 import { Fighter } from './people'
 import type { Runner } from './highway'
 import { STOPS, TRACK_Z } from './rail'
+import { GAP, MAX_SECONDS, pack } from './tape'
 import { Driver } from './traffic'
 import { SPECS, type Vehicle } from './vehicle'
 
@@ -30,6 +32,8 @@ export class Missions {
   /** Seconds into the current race lap. */
   lapClock: number | null = null
   targets: Target[] = []
+  /** The recorded lap being raced, during a shadow race. */
+  rival: Rival | null = null
   private script: Script | null = null
   private fighters: Fighter[] = []
   private cars: Vehicle[] = []
@@ -173,6 +177,52 @@ export class Missions {
     if (this.script) this.failure = why
   }
 
+  /** Whether a shadow race can start now. */
+  get free() {
+    const g = this.game
+    return !this.script && !g.police.level && !g.busy && !g.player.riding && !g.player.human.dead
+  }
+
+  /** Puts the player on the start line against a recorded lap. Returns false when the recording cannot be read. */
+  race(rival: Rival) {
+    const g = this.game
+    const p = g.player
+    const { loop, start } = g.highway
+    if (!this.free || !g.ghost.load(rival, loop)) return false
+    const S = loop.at(start, -4.1)
+    if (p.car && (p.car.wrecked || p.car.sunk || p.car.health <= 0)) p.exit()
+    this.clearLine(S.x, S.z)
+    if (!p.car)
+      p.enter(
+        g.addVehicle(
+          Object.values(SPECS).find((s) => s.name === rival.car)!,
+          S.x,
+          0,
+          S.z,
+          S.yaw,
+        ),
+      )
+    p.car!.place(S.x, S.y + 0.08, S.z, S.yaw)
+    p.pos.copy(p.car!.pos)
+    this.rival = rival
+    this.fare = true
+    this.begin(
+      'Shadow race',
+      `Beat ${rival.name}: ${lapTime(rival.time)} in the ${rival.car}.`,
+      this.lapOf([], () => {}),
+    )
+    return true
+  }
+
+  private clearLine(x: number, z: number) {
+    const g = this.game
+    for (const v of [...g.vehicles]) {
+      if (v === g.player.car || dist2(v.pos.x, v.pos.z, x, z) > 8) continue
+      if (v === g.mine) g.deliver(-192, 214, Math.PI * 0.5)
+      else g.removeVehicle(v)
+    }
+  }
+
   private light(x: number, z: number, color: string, r = 1, y = groundY(x, z)) {
     this.beacon.visible = true
     this.beacon.position.set(x, y, z)
@@ -291,6 +341,8 @@ export class Missions {
       this.game.highway.runners.push(r)
     }
     this.rivals = []
+    this.rival = null
+    this.game.ghost.hide()
   }
 
   private car(spec: string, x: number, z: number, yaw: number, color?: string) {
@@ -661,6 +713,7 @@ export class Missions {
     p.camYaw = spot.yaw
     for (const r of g.highway.runners) g.removeVehicle(r.v)
     g.highway.runners = []
+    this.clearLine(spot.x, spot.z)
     g.highway.target = 5
     for (const [i, r] of grid.entries()) {
       const run = g.highway.add(
@@ -704,8 +757,17 @@ export class Missions {
     let at = loop.locate(p.pos.x, p.pos.z).s
     let off = 0
     let place = 1
+    const tape: number[] = []
+    const record = () => {
+      const c = p.car ?? mine
+      tape.push(...c.pos, ...c.quat)
+    }
+    const every = Math.round(GAP / STEP)
+    let steps = 0
+    record()
     while (total < loop.length) {
-      this.lapClock += STEP
+      this.lapClock = ++steps * STEP
+      g.ghost.at(this.lapClock)
       if (p.car?.wrecked || p.car?.sunk) throw new Failed('The car was destroyed.')
       const here = loop.locate(p.pos.x, p.pos.z)
       const lost = here.away > 14 || Math.abs(here.y - p.pos.y) > 5 || !p.car
@@ -722,17 +784,33 @@ export class Missions {
         r.step(g)
       })
       place = 1 + this.rivals.filter((r) => r.total > total).length
+      if (steps % every === 0 || total >= loop.length) record()
       const next = loop.at(at + 90)
       this.targets = lost ? [{ ...loop.at(at), kind: 'goal' }] : [{ ...next, kind: 'goal' }]
       this.objective = lost
         ? 'Get back on the Loop'
-        : `Place ${place} of ${this.rivals.length + 1}, ${Math.max(0, Math.round(loop.length - total)).toLocaleString('en')} m to go`
+        : `${this.standing(place, total)}, ${Math.max(0, Math.round(loop.length - total)).toLocaleString('en')} m to go`
       yield
     }
     // The line is crossed partway through a step.
     const time = this.lapClock - (gain > 0 ? ((total - loop.length) / gain) * STEP : 0)
-    g.addLap({ time, car: p.car!.spec.name, place })
+    g.addLap(
+      {
+        time,
+        car: p.car!.spec.name,
+        place: this.rival ? 0 : place,
+        tape: time < MAX_SECONDS ? pack(tape) : undefined,
+      },
+      this.rival ?? undefined,
+    )
     done(place)
+  }
+
+  private standing(place: number, total: number) {
+    if (!this.rival) return `Place ${place} of ${this.rivals.length + 1}`
+    const gap = this.game.ghost.timeAt(total) - this.lapClock!
+    if (Math.abs(gap) < 0.05) return `Level with ${this.rival.name}`
+    return `${Math.abs(gap).toFixed(1)} s ${gap < 0 ? 'behind' : 'ahead of'} ${this.rival.name}`
   }
 
   private *street(): Script {

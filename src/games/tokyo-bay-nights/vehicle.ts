@@ -321,7 +321,7 @@ export const TRAFFIC_MIX = [
 ]
 
 const cache = new Map<string, CarGeo>()
-function geometry(s: Spec) {
+export function geometry(s: Spec) {
   let g = cache.get(s.id)
   if (!g) cache.set(s.id, (g = carBody(s)))
   return g

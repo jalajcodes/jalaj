@@ -1,4 +1,5 @@
 import type { Game, Lap } from './game'
+import type { Rival } from './ghost'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const PLACE = ['', '1st', '2nd', '3rd', '4th']
@@ -10,9 +11,19 @@ export const lapTime = (t: number) => {
 }
 
 interface Online {
+  id: number
   name: string
   time: number
   car: string
+  /** 1 when the lap was recorded, so it can be raced. */
+  ghost: number
+}
+interface Row {
+  time: string
+  who: string
+  note: string
+  mark: boolean
+  race?: () => void
 }
 interface Memory {
   get(k: string, d: string): string
@@ -26,10 +37,12 @@ export class Laps {
   /** The last lap driven, until it is posted. */
   private lap: Lap | null = null
   private name: string
+  private rival?: Rival
 
   constructor(
     private game: Game,
     private memory: Memory,
+    private play: () => void,
   ) {
     this.name = memory.get('name', '')
     $('lap-form').addEventListener('submit', (e) => {
@@ -45,20 +58,31 @@ export class Laps {
       .catch(() => null)
   }
 
-  finish(lap: Lap) {
+  finish(lap: Lap, rival?: Rival) {
     this.lap = lap
+    this.rival = rival
   }
 
   open() {
     const { lap } = this
     const { laps } = this.game
-    $('laps-t').textContent = lap ? `${PLACE[lap.place]} · ${lapTime(lap.time)}` : 'Lap times'
+    $('laps-t').textContent = lap ? [PLACE[lap.place], lapTime(lap.time)].filter(Boolean).join(' · ') : 'Lap times'
     $('lap-form').hidden = !lap
     $<HTMLInputElement>('racer').value = this.name
-    this.say(lap && laps[0] === lap && laps.length > 1 ? 'Your fastest lap yet.' : '')
+    this.say(
+      [lap && this.rival && this.verdict(lap, this.rival), lap && laps[0] === lap && laps[1] && 'Your fastest lap yet.']
+        .filter(Boolean)
+        .join(' '),
+    )
     this.list(
       'my-laps',
-      laps.map((l) => [lapTime(l.time), l.car, PLACE[l.place], l === lap]),
+      laps.map(({ time, car, place, tape }, i) => ({
+        time: lapTime(time),
+        who: car,
+        note: PLACE[place],
+        mark: laps[i] === lap,
+        race: tape ? () => void this.race({ name: 'your lap', time, car, tape }) : undefined,
+      })),
       'Finish a lap of the Bay Loop to set a time.',
     )
     this.list('all-laps', [], 'Loading the times')
@@ -67,8 +91,32 @@ export class Laps {
     $('laps-t').focus()
   }
 
+  private verdict(lap: Lap, rival: Rival) {
+    const gap = lap.time - rival.time
+    return gap < 0 ? `You beat ${rival.name} by ${(-gap).toFixed(2)} s.` : `${gap.toFixed(2)} s behind ${rival.name}.`
+  }
+
+  /** Fetches the recording when it is someone else's, then starts the race. */
+  private async race(rival: Omit<Rival, 'tape'> & { tape?: string; id?: number }) {
+    const { missions } = this.game
+    if (!missions.free) return this.say('Finish your job and lose the police before a shadow race.')
+    let { tape } = rival
+    if (!tape) {
+      this.say('Loading the shadow')
+      try {
+        const r = await fetch(`/api/laps/${rival.id}/ghost`)
+        if (r.ok) tape = ((await r.json()) as { tape: string }).tape
+      } catch {}
+    }
+    // The player may have closed the screen while it was loading.
+    if (document.body.dataset.mode !== 'laps') return
+    if (!tape || !missions.race({ ...rival, tape })) return this.say('That shadow could not be loaded. Try another.')
+    this.play()
+  }
+
   private say(text: string) {
     $('lap-msg').textContent = text
+    if (text) $('lap-msg').scrollIntoView({ block: 'nearest' })
   }
 
   private async load() {
@@ -85,7 +133,13 @@ export class Laps {
     const me = this.name.toLowerCase()
     this.list(
       'all-laps',
-      laps.slice(0, 10).map((l) => [lapTime(l.time / 1000), l.name, l.car, !!me && l.name.toLowerCase() === me]),
+      laps.slice(0, 10).map(({ id, time, name, car, ghost }) => ({
+        time: lapTime(time / 1000),
+        who: name,
+        note: car,
+        mark: !!me && name.toLowerCase() === me,
+        race: ghost ? () => void this.race({ id, name, time: time / 1000, car }) : undefined,
+      })),
       'Nobody has posted a time yet. Be the first.',
     )
   }
@@ -107,6 +161,7 @@ export class Laps {
           name: $<HTMLInputElement>('racer').value,
           time: Math.round(lap.time * 1000),
           car: lap.car,
+          tape: lap.tape,
         }),
       })
       const d = (await r.json()) as { error?: string; name: string; best: number; rank: number; laps: Online[] }
@@ -129,16 +184,25 @@ export class Laps {
     }
   }
 
-  private list(id: string, rows: [string, string, string, boolean][], empty: string) {
+  private list(id: string, rows: Row[], empty: string) {
     $(`${id}-none`).textContent = rows.length ? '' : empty
     $(id).replaceChildren(
-      ...rows.map(([time, who, note, mark], i) => {
+      ...rows.map(({ time, who, note, mark, race }, i) => {
         const li = document.createElement('li')
         li.classList.toggle('new', mark)
-        for (const text of [String(i + 1), time, who, note]) {
-          const s = document.createElement('span')
-          s.textContent = text
-          li.append(s)
+        const add = (tag: string, text: string) => {
+          const e = document.createElement(tag)
+          e.textContent = text
+          return e
+        }
+        const about = add('span', who)
+        if (note) about.append(add('small', note))
+        li.append(add('span', String(i + 1)), add('span', time), about)
+        if (race) {
+          const b = add('button', 'Race')
+          b.setAttribute('aria-label', `Race the shadow of ${who}, ${time}`)
+          b.addEventListener('click', race)
+          li.append(b)
         }
         return li
       }),

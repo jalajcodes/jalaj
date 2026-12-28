@@ -144,11 +144,11 @@ async function boot() {
     )
   }
   game.onGarage = () => go('garage')
-  const laps = new Laps(game, store)
+  const laps = new Laps(game, store, () => go('play'))
   game.onRace = () => laps.start()
   // The race still has to pay out in this same step, so the screen waits for it.
-  game.onLap = (lap) => {
-    laps.finish(lap)
+  game.onLap = (lap, rival) => {
+    laps.finish(lap, rival)
     queueMicrotask(() => go('laps'))
   }
   $('to-laps').addEventListener('click', () => go('laps'))

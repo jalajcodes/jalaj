@@ -24,13 +24,15 @@ There are no model, texture or sound files. Everything you see and hear is gener
 
 The map is an 8 × 8 grid of blocks on an island. A seeded random generator fills each block according to its district: neon streets in the middle, tiled-roof houses around them, containers and cranes to the east, hotels and a beach to the west. The same seed always gives the same city, so a job can say "the car outside the hotel" and be right.
 
-A city has a lot of windows, and modelling them would be hopeless. Instead, every building is a stretched box, and the windows are drawn in the shader. It takes the position of each pixel in the world, works out which window it falls in, and hashes that window's coordinates to decide whether somebody is home:
+A city has a lot of windows, and modelling them would be hopeless. Instead, the walls are stretched boxes, or cylinders for the round towers, and the windows are drawn in the shader. It takes the position of each pixel on the wall, works out which window it falls in, and hashes that window's number to decide whether somebody is home:
 
 ```ts
-const cell = vec2(side.div(windowWidth), positionWorld.y.div(floorHeight))
+const cell = vec2(uv().x.mul(columns), height.div(floorHeight))
 const id = floor(cell)
-const lit = step(hash(id.x.mul(37).add(id.y.mul(1511))), 0.4)
+const lit = step(hash(id.x.add(id.y.mul(131)).add(building.mul(7919))), 0.4)
 ```
+
+The rooms behind the glass are not there either. For each pixel the shader follows your line of sight into an imaginary box and works out whether it hits the back wall, a side wall, the floor or the ceiling. Drive past a shop and its shelves shift behind the window as real ones would, for the price of a little arithmetic. Ledges, balconies, roof tanks and awnings are real geometry, all merged into one mesh.
 
 All the buildings of one style are then a single draw call. The lit windows fade in as the sun goes down, because they are multiplied by one `night` value that the whole scene shares.
 
@@ -96,6 +98,6 @@ It also settled where the time goes. In one measurement on my Mac, a frame neede
 
 ## Go for a drive
 
-[Play it here](/tokyo-bay-nights/). A keyboard and mouse work best, a gamepad works too, and phones get on-screen controls. Your progress is saved in your browser. Lap times of the Bay Loop can be posted, under a name you choose, to a [shared leaderboard](/leaderboard/?game=tokyo).
+[Play it here](/tokyo-bay-nights/). A keyboard and mouse work best, a gamepad works too, and phones get on-screen controls. Your progress is saved in your browser. Lap times of the Bay Loop can be posted, under a name you choose, to a [shared leaderboard](/leaderboard/?game=tokyo), and you can race a see-through replay of the recorded laps on it.
 
 If you only do one thing, take the red car from the garage to the long pier at sunset. The [source is on GitHub](https://github.com/jalajcodes/jalaj/tree/main/src/games/tokyo-bay-nights).

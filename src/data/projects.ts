@@ -15,6 +15,17 @@ export const repoUrl = (slug: string) => `https://github.com/jalajcodes/${slug}`
 
 export const PROJECTS: Project[] = [
   {
+    slug: 'tokyo-bay-nights',
+    name: 'Tokyo Bay Nights',
+    blurb:
+      'An open-world driving game that runs in the browser: a neon port city with police chases, twelve jobs, an expressway to race on, trains, rain and a photo mode. No downloads, no asset files.',
+    year: 2026,
+    stack: ['Three.js', 'WebGPU', 'WebAssembly', 'TypeScript'],
+    live: 'https://jalaj.fyi/tokyo-bay-nights/',
+    code: 'https://github.com/jalajcodes/jalaj/tree/main/src/games/tokyo-bay-nights',
+    featured: true,
+  },
+  {
     slug: 'postdaily',
     name: 'PostDaily',
     blurb:
@@ -59,17 +70,6 @@ export const PROJECTS: Project[] = [
     year: 2025,
     stack: ['Express', 'Sequelize', 'SQLite', 'Swagger'],
     live: 'https://cache-api-hvwz.onrender.com/api-docs/',
-    featured: true,
-  },
-  {
-    slug: 'tokyo-bay-nights',
-    name: 'Tokyo Bay Nights',
-    blurb:
-      'An open-world driving game that runs in the browser: a neon port city with police chases, twelve jobs, an expressway to race on, trains, rain and a photo mode. No downloads, no asset files.',
-    year: 2026,
-    stack: ['Three.js', 'WebGPU', 'WebAssembly', 'TypeScript'],
-    live: 'https://jalaj.fyi/tokyo-bay-nights/',
-    code: 'https://github.com/jalajcodes/jalaj/tree/main/src/games/tokyo-bay-nights',
     featured: true,
   },
   {

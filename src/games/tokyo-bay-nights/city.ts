@@ -4,18 +4,13 @@ import {
   cameraPosition,
   float,
   floor,
-  fract,
   hash,
   mix,
   mx_noise_float,
-  normalWorld,
   normalize,
-  positionView,
   positionWorld,
   reflector,
-  select,
   smoothstep,
-  step,
   texture,
   time,
   vec2,
@@ -36,6 +31,7 @@ import {
   nodeAt,
   seeded,
 } from './core'
+import { SHOP, facade, floors, type Kind } from './facade'
 import { Batch, tint } from './geo'
 import { uNight, uWet } from './environment'
 import { TRACK_Z } from './rail'
@@ -159,73 +155,10 @@ function signAtlas() {
   return t
 }
 
-function facade(kind: 0 | 1 | 2) {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.85 })
-  const p: any = positionWorld
-  const n: any = normalWorld
-  const side: any = select(n.x.abs().greaterThan(0.5), p.z, p.x)
-  const [cw, ch] = [
-    [1.9, 3.5],
-    [3.4, 3.1],
-    [2.7, 3.3],
-  ][kind]
-  const cell: any = vec2(side.div(cw), p.y.sub(CURB).div(ch))
-  const id: any = floor(cell)
-  const f: any = fract(cell)
-  const wall: any = step(n.y.abs(), 0.5)
-  const box = (x0: number, x1: number, y0: number, y1: number): any =>
-    step(x0, f.x).mul(step(f.x, x1)).mul(step(y0, f.y)).mul(step(f.y, y1))
-  const pane = [box(0.06, 0.94, 0.12, 0.94), box(0.16, 0.84, 0.34, 0.86), box(0.1, 0.9, 0.26, 0.82)][kind]
-  const far: any = smoothstep(170, 420, positionView.z.negate())
-  const ground: any = step(p.y, 3.7)
-  const shop: any = step(0.05, fract(side.div(4.5)))
-    .mul(step(0.5, p.y))
-    .mul(step(p.y, 3))
-  const win: any = mix(mix(pane, float(0.5), far), shop, ground.mul(kind === 1 ? 0 : 1)).mul(wall)
-  const seed: any = id.x
-    .add(4000)
-    .mul(37)
-    .add(id.y.mul(1511))
-    .add(floor(p.x.mul(0.05)).add(50).mul(n.x.abs()).mul(701))
-  const r: any = hash(seed)
-  const lit: any = step(r, [0.32, 0.4, 0.5][kind])
-  const lamp: any = mix(vec3(1, 0.68, 0.34), vec3(0.72, 0.9, 1), step(0.72, hash(seed.add(77))))
-  const glass = vec3(0.1, 0.15, 0.19).add(hash(seed.add(9)).mul(0.07))
-  const band: any =
-    kind === 1 ? mix(float(1), float(0.72), step(f.y, 0.26).mul(step(0.18, f.y)).mul(float(1).sub(far))) : float(1)
-  m.colorNode = mix(vec3(band), glass, win) as any
-  m.roughnessNode = mix(float(0.88), float(0.16), win) as any
-  m.metalnessNode = win.mul(0.55)
-  const item: any = vec2(floor(side.mul(2.6)), floor(p.y.mul(2.4)))
-  const goods: any = hash(item.x.add(4000).mul(911).add(item.y.mul(37)))
-  const shelf: any = step(p.y, 2.35)
-    .mul(step(0.18, fract(p.y.mul(2.4))))
-    .mul(step(0.12, fract(side.mul(2.6))))
-    .mul(float(1).sub(far))
-  const ware: any = mix(
-    vec3(0.75, 0.2, 0.12),
-    mix(vec3(0.1, 0.42, 0.45), vec3(0.85, 0.66, 0.3), step(0.66, goods)),
-    step(0.33, goods),
-  )
-  const inside: any = mix(lamp.mul(0.95), ware.mul(0.55), shelf.mul(0.8)).mul(mix(float(0.55), float(1.1), p.y.div(3)))
-  const room: any = lamp
-    .mul(lit)
-    .mul(mix(float(0.35), float(0.85), f.y))
-    .mul(mix(float(0.45), float(1), hash(seed.add(31))))
-  const shopId: any = floor(side.div(4.5))
-    .add(3000)
-    .mul(53)
-    .add(floor(p.x.add(p.z).div(40)).add(90).mul(977))
-  const open: any = mix(float(0.03), mix(float(0.45), float(0.95), hash(shopId.add(5))), step(0.3, hash(shopId)))
-  const street = ground.mul(kind === 1 ? 0 : 1)
-  m.emissiveNode = mix(room, inside.mul(open), street)
-    .mul(win)
-    .mul(uNight)
-    .mul(mix(float(1), float(0.45), far)) as any
-  return m
-}
-
 interface Box {
+  /** Shops on the ground floor. */
+  shops: boolean
+  round: boolean
   x: number
   y: number
   z: number
@@ -268,7 +201,7 @@ export class City {
   parking: { x: number; z: number; yaw: number }[] = []
   collectibles: [number, number][] = []
   ramps: { x: number; z: number; yaw: number }[] = []
-  private boxes: Box[][] = [[], [], []]
+  private boxes: Box[][] = [[], [], [], []]
   private solid = new Batch()
   private signs: THREE.BufferGeometry[] = []
   private trees: { kind: 0 | 1 | 2; x: number; z: number; s: number; yaw: number }[] = []
@@ -289,6 +222,8 @@ export class City {
   private ground!: THREE.Mesh
   private mirror?: THREE.MeshStandardNodeMaterial
   private rnd = seeded(77012)
+  /** Only for looks. Drawing from `rnd` would move everything placed after it, including saved collectibles. */
+  private looks = seeded(4451)
 
   constructor(
     private scene: THREE.Scene,
@@ -310,10 +245,199 @@ export class City {
     return o
   }
 
-  private building(kind: 0 | 1 | 2, x: number, z: number, w: number, h: number, d: number, c: string, y = CURB) {
-    this.boxes[kind].push({ x, y: y + h / 2, z, w, h, d, c })
+  private building(kind: Kind, x: number, z: number, w: number, h: number, d: number, c: string, y = CURB) {
+    this.shell(kind, x, y, z, w, h, d, c, y < 1 && kind === 2)
     this.phys.box(x, y + h / 2, z, w / 2, h / 2, d / 2)
     if (y < 1) this.map.push({ x, z, w, d, color: '#8d9aa0' })
+  }
+
+  /** A block of facade standing on y, for looks only. */
+  private shell(
+    kind: Kind,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    c: string,
+    shops = false,
+    round = false,
+  ) {
+    this.boxes[kind].push({ x, y: y + h / 2, z, w, h, d, c, shops, round })
+  }
+
+  private ledge(c: string, x: number, y: number, z: number, w: number, d: number, out = 0.25, h = 0.25) {
+    this.solid.box(c, x, y, z, w + out * 2, h, d + out * 2)
+  }
+
+  private parapet(c: string, x: number, y: number, z: number, w: number, d: number, h = 0.9) {
+    const t = 0.3
+    for (const s of [-1, 1]) {
+      this.solid.box(c, x, y + h / 2, z + s * (d / 2 - t / 2 + 0.06), w + 0.12, h, t)
+      this.solid.box(c, x + s * (w / 2 - t / 2 + 0.06), y + h / 2, z, t, h, d - t)
+    }
+  }
+
+  private rooftop(x: number, y: number, z: number, w: number, d: number) {
+    const r = this.looks
+    const put = (m: number) => [x + (r() - 0.5) * (w - m), z + (r() - 0.5) * (d - m)]
+    const [hx, hz] = [x + (r() < 0.5 ? -1 : 1) * (w / 2 - 3.2), z + (r() < 0.5 ? -1 : 1) * (d / 2 - 2.6)]
+    this.solid.box('#b3b1a8', hx, y + 1.3, hz, 3.6, 2.6, 2.8).box('#7c7f7c', hx, y + 2.68, hz, 4, 0.16, 3.2)
+    for (let i = 0; i < 3; i++) {
+      const [ax, az] = put(4)
+      this.solid.box('#a5aaa8', ax, y + 0.75, az, 2, 1.1, 1.3).cyl('#4a5052', ax, y + 1.34, az, 0.42, 0.42, 0.1, 10)
+    }
+    if (r() < 0.45) {
+      const [tx, tz] = put(5)
+      for (const [ox, oz] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ])
+        this.solid.box('#5f6362', tx + ox, y + 0.9, tz + oz, 0.14, 1.8, 0.14)
+      this.solid
+        .cyl('#c9c4b4', tx, y + 2.9, tz, 1.45, 1.45, 2.2, 14)
+        .cyl('#a8a395', tx, y + 4.15, tz, 0.3, 1.5, 0.4, 14)
+    }
+    if (r() < 0.5) {
+      const [px, pz] = put(4)
+      this.solid.cyl('#8b9092', px, y + 2.2, pz, 0.04, 0.05, 4.4, 5)
+      for (const o of [2.6, 3.2, 3.8]) this.solid.box('#8b9092', px, y + o, pz, 1.5, 0.04, 0.04)
+    }
+  }
+
+  /** Trim for a building of a few floors: bands or piers, a cornice, a parapet and what stands on the roof. */
+  private dress(x: number, z: number, w: number, h: number, d: number, c: string) {
+    const r = this.looks
+    const trim = `#${new THREE.Color(c).multiplyScalar(r() < 0.5 ? 0.72 : 1.18).getHexString()}`
+    const top = CURB + h
+    const { n, h: each } = floors(2, h - SHOP)
+    const style = Math.floor(r() * 3)
+    this.ledge(trim, x, CURB + SHOP + 0.1, z, w, d, 0.3, 0.22)
+    if (style === 0) for (let i = 1; i < n; i++) this.ledge(trim, x, CURB + SHOP + i * each, z, w, d, 0.16, 0.2)
+    if (style === 1)
+      for (const s of [-1, 1]) {
+        const tall = h - SHOP
+        for (let i = 0; i <= 4; i++)
+          this.solid.box(
+            trim,
+            x + (i / 4 - 0.5) * (w - 0.6),
+            CURB + SHOP + tall / 2,
+            z + s * (d / 2 + 0.1),
+            0.6,
+            tall,
+            0.3,
+          )
+        for (let i = 0; i <= 2; i++)
+          this.solid.box(
+            trim,
+            x + s * (w / 2 + 0.1),
+            CURB + SHOP + tall / 2,
+            z + (i / 2 - 0.5) * (d - 0.6),
+            0.3,
+            tall,
+            0.6,
+          )
+      }
+    this.ledge(trim, x, top - 0.12, z, w, d, 0.35, 0.3)
+    this.parapet(trim, x, top, z, w, d)
+    this.rooftop(x, top, z, w, d)
+  }
+
+  private balconies(x: number, z: number, w: number, h: number, d: number, c: string) {
+    const { n, h: each } = floors(1, h)
+    const rail = `#${new THREE.Color(c).multiplyScalar(0.86).getHexString()}`
+    const parts = Math.round(w / 7)
+    for (const s of [-1, 1])
+      for (let i = 1; i < n; i++) {
+        const y = CURB + i * each
+        this.solid.box('#c9c6bc', x, y, z + s * (d / 2 + 0.65), w - 1, 0.16, 1.3)
+        this.solid.box(rail, x, y + 0.5, z + s * (d / 2 + 1.27), w - 1, 0.84, 0.07)
+        this.solid.box('#6b7071', x, y + 1.02, z + s * (d / 2 + 1.27), w - 1, 0.06, 0.1)
+        for (let k = 0; k <= parts; k++)
+          this.solid.box(
+            '#dad7cd',
+            x + (k / parts - 0.5) * (w - 1.1),
+            y + each / 2,
+            z + s * (d / 2 + 0.62),
+            0.1,
+            each,
+            1.2,
+          )
+      }
+    this.ledge('#c9c6bc', x, CURB + h, z, w, d, 0.4, 0.22)
+    this.parapet(c, x, CURB + h, z, w, d)
+    this.rooftop(x, CURB + h, z, w, d)
+  }
+
+  /** Four kinds of tower on the same footprint, 20 m square. */
+  private tower(x: number, z: number, h: number, c: string) {
+    const r = this.looks
+    const y = CURB + 8
+    const pale = '#c4c7c4'
+    const style = Math.floor(r() * 4)
+    let top = y + h
+    let span = 20
+    if (style === 0) {
+      let at = y
+      for (const [size, part] of [
+        [20, 0.55],
+        [16.4, 0.27],
+        [12.6, 0.18],
+      ]) {
+        this.shell(0, x, at, z, size, h * part, size, c)
+        at += h * part
+        this.ledge(pale, x, at, z, size, size, 0.2, 0.4)
+        this.parapet(pale, x, at, z, size, size, 1.1)
+        span = size
+      }
+    } else if (style === 1) {
+      this.shell(0, x, y, z, 19, h, 19, c)
+      for (const s of [-1, 1])
+        for (let i = 0; i <= 6; i++) {
+          const o = (i / 6 - 0.5) * 18.6
+          this.solid.box(pale, x + o, y + h / 2 + 1, z + s * 9.75, 0.36, h + 2, 0.7)
+          this.solid.box(pale, x + s * 9.75, y + h / 2 + 1, z + o, 0.7, h + 2, 0.36)
+        }
+      span = 18
+    } else if (style === 2) {
+      this.shell(0, x, y, z, 20, h, 20, c, false, true)
+      const { n, h: each } = floors(0, h)
+      for (let i = 0; i <= n; i += 6) this.solid.cyl(pale, x, y + i * each, z, 10.25, 10.25, 0.35, 40)
+      this.solid.cyl(pale, x, top + 0.6, z, 10.2, 10.2, 1.2, 40).cyl('#8f9699', x, top + 2, z, 6.5, 7, 2.6, 28)
+      span = 13
+    } else {
+      const { h: each } = floors(0, h)
+      const gap = Math.round((h * 0.6) / each) * each
+      const upper = h - gap - each
+      this.shell(0, x, y, z, 20, gap, 16, c)
+      this.solid.box('#4c5559', x, y + gap + each / 2, z, 17.5, each, 13.5)
+      this.shell(0, x, y + gap + each, z, 20, upper, 16, c)
+      for (const s of [-1, 1]) {
+        this.solid.box(pale, x + s * 4, y + h / 2 + 1.5, z + s * 8.9, 7, h + 3, 2.2)
+        this.ledge(pale, x, y + gap + (s < 0 ? 0 : each), z, 20, 16, 0.15, 0.3)
+      }
+      this.parapet(pale, x, top, z, 20, 16, 1.2)
+      span = 14
+    }
+    this.solid.box('#7d8588', x, top + 1.4, z, span * 0.5, 2.8, span * 0.4)
+    this.solid.box('#596064', x + 1, top + 3.3, z, span * 0.25, 1.2, span * 0.25)
+    this.solid.cyl('#c0392b', x, top + 7.4, z, 0.12, 0.2, 9, 5)
+    this.solid.cyl('#d9d6cc', x + span * 0.3, top + 1.6, z - span * 0.3, 0.9, 0.2, 0.5, 14)
+  }
+
+  private billboard(x: number, y: number, z: number, face: number) {
+    for (const o of [-4, 0, 4]) this.solid.box('#4a5052', x + o, y + 1.6, z - face * 0.3, 0.16, 3.2, 0.16)
+    this.sign(this.looks() < 0.5 ? 5 : 7, true, x, y + 3.9, z, 11, 2.75, face > 0 ? 0 : Math.PI)
+  }
+
+  /** A sloped shop awning. (dx, dz) points away from the wall. */
+  private awning(c: string, x: number, z: number, dx: number, dz: number, w: number) {
+    const yaw = Math.atan2(dx, dz)
+    this.solid.add(new THREE.BoxGeometry(w, 0.07, 1.6).rotateX(0.38), c, x, 2.72, z, yaw)
+    this.solid.box(c, x + dx * 0.74, 2.32, z + dz * 0.74, w, 0.26, 0.05, yaw)
   }
 
   private sign(cell: number, wide: boolean, x: number, y: number, z: number, w: number, h: number, yaw: number) {
@@ -499,25 +623,28 @@ export class City {
           const h = 34 + core * 48 + r() * 26
           const c = ['#a9b9bf', '#8ba3ad', '#c3c5bf', '#7f8f95'][Math.floor(r() * 4)]
           this.building(2, x, z, 26, 8, 26, '#b7b0a3')
-          this.building(0, x, z, 20, h, 20, c, CURB + 8)
-          this.solid.box('#596064', x, h + 9.6, z, 9, 3, 7)
-          this.solid.cyl('#c0392b', x, h + 15, z, 0.12, 0.2, 9, 5)
+          this.ledge('#8f897c', x, CURB + SHOP + 0.1, z, 26, 26, 0.3, 0.22)
+          this.ledge('#d2ccbd', x, CURB + 7.9, z, 26, 26, 0.3, 0.3)
+          this.parapet('#d2ccbd', x, CURB + 8, z, 26, 26)
+          this.phys.box(x, CURB + 8 + h / 2, z, 10, h / 2, 10)
+          this.tower(x, z, h, c)
         } else
           for (const k of [-1, 1]) {
             const h = 13 + r() * 19
             const c = ['#cfc6b4', '#b58a6e', '#8f9c9a', '#d8d5ca', '#7d6d68', '#a9b0a0'][Math.floor(r() * 6)]
             this.building(2, x, z + k * 6.6, 26, h, 12.6, c)
-            for (let a = 0; a < 3; a++)
-              this.solid.box('#a5aaa8', x + (r() - 0.5) * 18, h + 0.9, z + k * 6.6 + (r() - 0.5) * 7, 2, 1.4, 1.5)
-            if (r() < 0.4) this.solid.cyl('#8e8371', x + 6, h + 2.2, z + k * 6.6, 1.5, 1.5, 3, 10)
+            this.dress(x, z + k * 6.6, 26, h, 12.6, c)
+            if (this.looks() < 0.3) this.billboard(x, CURB + h, z + k * 3.2, sz)
+            // Seven draws that used to place rooftop boxes, kept so that the rest of the city stays put.
+            for (let skip = 0; skip < 7; skip++) r()
           }
         for (const off of [-9, -3, 4, 10]) {
           if (r() < 0.78) this.sign(Math.floor(r() * 16), false, x + sx * 14, 6.5 + r() * 4, z + off, 1.9, 4.6, 0)
           if (r() < 0.78)
             this.sign(Math.floor(r() * 16), false, x + off, 6.5 + r() * 4, z + sz * 14, 1.9, 4.6, Math.PI / 2)
           const aw = ['#b3392c', '#1f6b73', '#d7a02f', '#e8e2d2'][Math.floor(r() * 4)]
-          this.solid.box(aw, x + sx * 13.7, 3.6, z + off, 1.5, 0.14, 4.6)
-          this.solid.box(aw, x + off, 3.6, z + sz * 13.7, 4.6, 0.14, 1.5)
+          if (this.looks() < 0.6) this.awning(aw, x + sx * 13.75, z + off, sx, 0, 4.2)
+          if (this.looks() < 0.6) this.awning(aw, x + off, z + sz * 13.75, 0, sz, 4.2)
         }
         if (r() < 0.7) this.prop('vending', x + sx * 13.7, z + 1, sx > 0 ? Math.PI / 2 : -Math.PI / 2)
         if (r() < 0.5) this.prop('vending', x + 1, z + sz * 13.7, sz > 0 ? 0 : Math.PI)
@@ -530,7 +657,9 @@ export class City {
     const roofs = ['#3f4a52', '#4e5a5e', '#5b4a44', '#2f4650']
     const walls = ['#e2d8c3', '#cfc7b6', '#b9a68b', '#d9d6cd', '#a98f73']
     if (r() < 0.24) {
-      this.building(1, cx, cz - 13, 50, 14 + Math.floor(r() * 3) * 3.1, 13, '#d6d0c2')
+      const h = 14 + Math.floor(r() * 3) * 3.1
+      this.building(1, cx, cz - 13, 50, h, 13, '#d6d0c2')
+      this.balconies(cx, cz - 13, 50, h, 13, '#d6d0c2')
       this.konbini(cx, cz + 14)
     } else
       for (const sz of [-1, 1])
@@ -545,16 +674,7 @@ export class City {
           const y = CURB
           this.phys.box(x, y + h / 2 + 0.6, z, w / 2, h / 2 + 0.6, 5)
           this.map.push({ x, z, w, d: 10, color: '#a99e8d' })
-          this.solid.box(wall, x, y + h / 2, z, w, h, 10)
-          this.solid.gable(roof, x, y + h, z, w + 1.6, 2.6, 12)
-          this.solid.box(roof, x, y + h + 2.55, z, w + 1.8, 0.3, 0.5)
-          if (two) this.solid.box(roof, x, y + 3.1, z + sz * 5.5, w + 1, 0.22, 1.8)
-          for (const wx of [-3.4, 3.4]) {
-            this.solid.box('#33291f', x + wx, y + 1.7, z + sz * 5.02, 2.7, 1.9, 0.1)
-            this.solid.box('#efe7d0', x + wx, y + 1.7, z + sz * 5.06, 2.4, 1.6, 0.1)
-            if (two) this.solid.box('#27333a', x + wx, y + 4.7, z + sz * 5.04, 2.2, 1.3, 0.1)
-          }
-          this.solid.box('#5a3d2a', x, y + 1.15, z + sz * 5.05, 1.5, 2.3, 0.12)
+          this.house(x, z, w, two, sz, wall, roof)
           this.solid.box('#b7b2a4', x - w / 4 - 1.2, y + 0.6, z + sz * 10.6, w / 2 - 0.6, 1.2, 0.25)
           this.solid.box('#b7b2a4', x + w / 4 + 1.2, y + 0.6, z + sz * 10.6, w / 2 - 0.6, 1.2, 0.25)
           if (r() < 0.6) this.tree(r() < 0.4 ? 0 : 1, x + 8.6, z + sz * 8, 0.6 + r() * 0.3)
@@ -563,8 +683,55 @@ export class City {
     if (r() < 0.25) this.collectibles.push([cx, cz === TRACK_Z ? cz - 6 : cz])
   }
 
+  private house(x: number, z: number, w: number, two: boolean, sz: number, wall: string, roof: string) {
+    const r = this.looks
+    const y = CURB
+    const h = two ? 6 : 3.4
+    const front = z + sz * 5
+    const pane = (px: number, py: number, pw: number, ph: number, back = false) => {
+      const pz = back ? z - sz * 5.03 : front + sz * 0.03
+      this.solid.box('#ece7da', px, py - ph / 2 - 0.06, pz + (back ? -sz : sz) * 0.08, pw + 0.3, 0.1, 0.28)
+      this.shell(3, px, py - ph / 2, pz, pw, ph, 0.1, '#ffffff')
+    }
+    this.solid.box('#8f8b80', x, y + 0.2, z, w + 0.12, 0.4, 10.12)
+    this.solid.box(wall, x, y + h / 2, z, w, h, 10)
+    if (two && r() < 0.35) {
+      const panel = r() < 0.5 ? '#5a4334' : '#4c5457'
+      this.solid.box(panel, x + w * 0.27, y + h / 2 + 0.1, z, w * 0.47, h + 0.2, 10.14)
+      this.ledge('#e8e4d9', x, y + h + 0.1, z, w, 10, 0.35, 0.24)
+      this.parapet(wall, x, y + h + 0.2, z, w, 10, 0.5)
+      this.solid.box('#27405a', x - w * 0.2, y + h + 0.6, z, w * 0.42, 0.08, 5)
+    } else {
+      this.solid.gable(wall, x, y + h, z, w, 2.2, 10)
+      this.solid.gable(roof, x, y + h + 0.12, z, w + 1.6, 2.6, 12)
+      this.solid.box('#e6e0d0', x, y + h + 0.08, z, w + 1.5, 0.14, 11.9)
+      this.solid.box(roof, x, y + h + 2.67, z, w + 1.8, 0.3, 0.5)
+      if (r() < 0.4) this.solid.box('#8a5a44', x + w * 0.3, y + h + 2.5, z - sz * 2, 0.8, 1.8, 0.8)
+    }
+    for (const o of [-3.7, 3.7]) {
+      pane(x + o, y + 1.75, 2.5, 1.7)
+      pane(x + o, y + 1.9, 1.6, 1.1, true)
+      if (two) pane(x + o, y + 4.6, 2.2, 1.3)
+      if (two) pane(x + o, y + 4.6, 1.6, 1.1, true)
+    }
+    if (two) {
+      const o = r() < 0.5 ? -3.7 : 3.7
+      this.solid.box('#d8d4c8', x + o, y + 3.3, front + sz * 0.6, 4, 0.16, 1.2)
+      for (let i = 0; i <= 8; i++)
+        this.solid.box('#5b6062', x + o - 1.95 + i * 0.49, y + 3.8, front + sz * 1.17, 0.05, 0.9, 0.05)
+      this.solid.box('#5b6062', x + o, y + 4.27, front + sz * 1.17, 4, 0.07, 0.08)
+    }
+    this.solid.box('#5a3d2a', x, y + 1.15, front + sz * 0.04, 1.3, 2.2, 0.12)
+    this.solid.box('#d2a13c', x + 0.45, y + 1.1, front + sz * 0.13, 0.08, 0.3, 0.08)
+    this.solid.box(roof, x, y + 2.5, front + sz * 0.7, 2.6, 0.14, 1.5)
+    for (const o of [-1.15, 1.15]) this.solid.box('#8d7a63', x + o, y + 1.25, front + sz * 1.3, 0.12, 2.5, 0.12)
+    this.solid.box('#9c988c', x, y + 0.1, front + sz * 0.8, 2.4, 0.2, 1.5)
+    this.solid.box('#c9ccc8', x + (r() < 0.5 ? -1 : 1) * (w / 2 - 0.7), y + 0.45, front + sz * 0.35, 0.95, 0.75, 0.36)
+  }
+
   private konbini(x: number, z: number) {
     this.building(2, x, z, 22, 4.4, 12, '#eeeae0')
+    this.parapet('#d8d4c8', x, CURB + 4.4, z, 22, 12, 0.5)
     this.solid.box('#e8642e', x, 3.95, z + 6.1, 22.2, 0.9, 0.2)
     this.solid.box('#1f7a74', x, 3.35, z + 6.1, 22.2, 0.3, 0.2)
     this.sign(5, true, x, 5.7, z + 5.8, 9, 2.1, 0)
@@ -625,6 +792,15 @@ export class City {
       this.map.push({ x: cx, z: cz - 7, w: 50, d: 30, color: '#8d9aa0' })
       this.solid.box('#8b9a9b', cx, 5.2, cz - 7, 50, 10, 30)
       this.solid.gable('#56666a', cx, 10.2, cz - 7, 51, 3.4, 31)
+      this.solid.box('#6d7c7e', cx, 0.8, cz - 7, 50.2, 1.3, 30.2)
+      for (let o = -24; o <= 24; o += 4)
+        for (const s of [-1, 1]) this.solid.box('#7a898a', cx + o, 5.4, cz - 7 + s * 15.05, 0.35, 9.6, 0.25)
+      for (const o of [-16, -8, 0, 8, 16]) {
+        this.solid
+          .cyl('#a9b2b1', cx + o, 14, cz - 7, 0.6, 0.6, 1.4, 10)
+          .cyl('#8b9594', cx + o, 14.8, cz - 7, 0.2, 0.85, 0.4, 10)
+        this.shell(3, cx + o * 1.35, 7.8, cz - 22.1, 3.4, 1.2, 0.2, '#ffffff')
+      }
       for (const ox of [-15, 0, 15]) this.solid.box('#4b5a5e', cx + ox, 2.9, cz + 8.05, 8, 5.4, 0.2)
       this.sign(6, true, cx, 8, cz + 8.1, 14, 2.6, 0)
       for (let i = 0; i < 4; i++) this.prop('crate', cx + (r() - 0.5) * 40, cz + 12 + r() * 10, r())
@@ -635,8 +811,12 @@ export class City {
   private beachfront(cx: number, cz: number) {
     const r = this.rnd
     const c = ['#e8c9ae', '#dfe0d2', '#b9d2cc', '#e6b7a0', '#ead9a6'][Math.floor(r() * 5)]
-    this.building(1, cx + 6, cz - 13, 38, 12.4 + Math.floor(r() * 5) * 3.1, 18, c)
-    if (r() < 0.5) this.building(1, cx + 6, cz + 14, 38, 9.3 + Math.floor(r() * 4) * 3.1, 16, '#d9d4c6')
+    const flats = (z: number, h: number, d: number, c: string) => {
+      this.building(1, cx + 6, z, 38, h, d, c)
+      this.balconies(cx + 6, z, 38, h, d, c)
+    }
+    flats(cz - 13, 12.4 + Math.floor(r() * 5) * 3.1, 18, c)
+    if (r() < 0.5) flats(cz + 14, 9.3 + Math.floor(r() * 4) * 3.1, 16, '#d9d4c6')
     else {
       this.solid.box('#4fb0b5', cx + 6, CURB + 0.06, cz + 14, 20, 0.06, 9)
       this.solid.box('#e6e2d6', cx + 6, CURB + 0.03, cz + 14, 24, 0.06, 13)
@@ -713,6 +893,19 @@ export class City {
 
   private landmark(cx: number, cz: number, s: { sign: number; wall: string; h: number }) {
     this.building(s.h > 15 ? 1 : 2, cx, cz - 16, 48, s.h, 20, s.wall)
+    const tall = s.h > 15
+    const { n, h: each } = floors(tall ? 1 : 2, tall ? s.h : s.h - SHOP)
+    const from = CURB + (tall ? 0 : SHOP)
+    for (let i = tall ? 1 : 0; i < n; i++) this.ledge('#e2ded2', cx, from + i * each, cz - 16, 48, 20, 0.16, 0.2)
+    for (const o of [-24, 24]) this.solid.box('#cfcabd', cx + o, CURB + s.h / 2, cz - 16, 0.9, s.h, 20.6)
+    this.ledge('#e2ded2', cx, CURB + s.h, cz - 16, 48, 20, 0.4, 0.3)
+    this.parapet(s.wall, cx, CURB + s.h, cz - 16, 48, 20)
+    this.rooftop(cx - 9, CURB + s.h, cz - 16, 26, 18)
+    if (tall) {
+      this.shell(3, cx, CURB, cz - 5.7, 9, 3, 0.7, '#ffffff')
+      this.solid.box('#e2ded2', cx, CURB + 3.2, cz - 4.4, 12, 0.35, 3.6)
+      for (const o of [-5.4, 5.4]) this.solid.box('#cfcabd', cx + o, CURB + 1.5, cz - 3, 0.35, 3, 0.35)
+    }
     this.sign(s.sign, true, cx, Math.min(s.h - 1.6, 7.6), cz - 5.7, 15, 3.4, 0)
     this.solid.box('#4b5154', cx, CURB + 0.04, cz + 11, 50, 0.04, 30)
     for (const o of [-24, 24]) this.tree(1, cx + o, cz + 24, 0.6)
@@ -980,16 +1173,28 @@ export class City {
   }
 
   private finish() {
-    this.boxes.forEach((list, kind) => {
-      const im = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), facade(kind as 0 | 1 | 2), list.length)
-      const c = new THREE.Color()
-      list.forEach((b, i) => {
-        im.setMatrixAt(i, M.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y, b.z))
-        im.setColorAt(i, c.set(b.c))
-      })
-      im.castShadow = im.receiveShadow = true
-      im.frustumCulled = false
-      this.scene.add(im)
+    this.boxes.forEach((all, kind) => {
+      const mat = facade(kind as Kind)
+      for (const round of [false, true]) {
+        const list = all.filter((b) => b.round === round)
+        if (!list.length) continue
+        const g = round ? new THREE.CylinderGeometry(0.5, 0.5, 1, 48) : new THREE.BoxGeometry(1, 1, 1)
+        const size = new Float32Array(list.length * 3)
+        const style = new Float32Array(list.length * 4)
+        const im = new THREE.InstancedMesh(g, mat, list.length)
+        const c = new THREE.Color()
+        list.forEach((b, i) => {
+          im.setMatrixAt(i, M.makeScale(b.w, b.h, b.d).setPosition(b.x, b.y, b.z))
+          im.setColorAt(i, c.set(b.c))
+          size.set(round ? [b.w * Math.PI, b.h, b.w * Math.PI] : [b.w, b.h, b.d], i * 3)
+          style.set([b.shops ? 1 : 0, this.looks(), i + 1, round ? 1 : 0], i * 4)
+        })
+        g.setAttribute('size', new THREE.InstancedBufferAttribute(size, 3))
+        g.setAttribute('style', new THREE.InstancedBufferAttribute(style, 4))
+        im.castShadow = im.receiveShadow = true
+        im.frustumCulled = false
+        this.scene.add(im)
+      }
     })
     this.mesh(this.solid.geometry(), VCOL())
 

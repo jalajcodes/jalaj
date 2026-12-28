@@ -265,9 +265,13 @@ const TOUCH = [
             spellcheck="false"
           />
           <button id="lap-post">Post my time</button>
-          <p class="sub">Your name, time and car will be public.</p>
+          <p class="sub">Your name, time, car and a replay of the lap will be public.</p>
         </form>
         <p id="lap-msg" role="status"></p>
+        <p class="sub">
+          Race puts you on the start line against a see-through replay of that lap. You drive the car you are in, or the
+          same car as the shadow if you are on foot.
+        </p>
         <div class="tables">
           <div>
             <h3>Everyone</h3>
@@ -965,8 +969,11 @@ const TOUCH = [
   .times li {
     display: grid;
     grid-template-columns: 24px 74px minmax(0, 1fr) auto;
+    align-items: center;
     gap: 8px;
-    padding: 4px 8px;
+    min-height: 44px;
+    padding: 0 8px;
+    line-height: 1.2;
   }
   .times span:nth-child(2) {
     font-weight: 700;
@@ -975,6 +982,17 @@ const TOUCH = [
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .times small {
+    display: block;
+    font-size: 13px;
+    opacity: 0.8;
+  }
+  .times button {
+    min-height: 44px;
+    padding: 0 10px;
+    font-weight: 700;
+    text-decoration: underline;
   }
   .times .new {
     background: var(--ink);

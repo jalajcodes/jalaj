@@ -1,5 +1,6 @@
 // Lap times for the Bay Loop in Tokyo Bay Nights, in tables prefixed `tokyo_`. The browser reports the time, so the
 // same caveat as for the scores applies: a run id, the real time that passed and rate limits raise the bar, no more.
+import { FIELDS, GAP, MAX_SECONDS, unpack } from '../src/games/tokyo-bay-nights/tape'
 import { BAD_NAME, HOUR, WEEK_MS, cleanName, fail, ipHash, json, readBody, type D1Database } from './shared'
 
 const TOP_N = 20
@@ -9,6 +10,11 @@ const MAX_LAP_MS = 10 * 60 * 1000
 const MAX_RUN_AGE_MS = 2 * HOUR
 // The run starts when its request arrives, which is a little after the lights in the game.
 const LATE_START_MS = 3000
+// Checks on the recorded path: the start line, and a little less than the lap, since bends can be cut inside.
+const LINE = { x: 55, z: 498, reach: 35 }
+const MIN_METRES = 2000
+const MAX_SPEED = 100
+const MAX_BODY = 40_000
 const LAPS_PER_HOUR = 20
 const RUNS_PER_HOUR = 60
 const CARS = [
@@ -36,6 +42,7 @@ const init = (db: D1Database) =>
       db.prepare(
         'CREATE TABLE IF NOT EXISTS tokyo_runs (id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, ip_hash TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0)',
       ),
+      db.prepare('CREATE TABLE IF NOT EXISTS tokyo_ghosts (lap_id INTEGER PRIMARY KEY, tape TEXT NOT NULL)'),
       db.prepare('CREATE INDEX IF NOT EXISTS tokyo_runs_ip ON tokyo_runs (ip_hash, started_at)'),
     ])
     .catch((e) => {
@@ -44,17 +51,38 @@ const init = (db: D1Database) =>
     }))
 
 interface LapRow {
+  id: number
   name: string
   time: number
   car: string
   at: number
 }
+
+/** Whether a recorded path is one lap of the loop, driven at a possible speed in the time given. */
+const drivable = (tape: string, seconds: number) => {
+  const s = unpack(tape)
+  if (!s) return false
+  const n = s.length / FIELDS
+  if (Math.abs(n - seconds / GAP) > 3) return false
+  const atLine = (i: number) => Math.hypot(s[i * FIELDS] - LINE.x, s[i * FIELDS + 2] - LINE.z) < LINE.reach
+  if (!atLine(0) || !atLine(n - 1)) return false
+  let metres = 0
+  for (let i = FIELDS; i < s.length; i += FIELDS) {
+    const d = Math.hypot(s[i] - s[i - FIELDS], s[i + 2] - s[i + 2 - FIELDS])
+    if (d > MAX_SPEED * GAP) return false
+    metres += d
+  }
+  return metres > MIN_METRES
+}
+
 /** Each name's quickest lap. SQLite takes the other columns from the row that holds the MIN. */
 const fastest = async (db: D1Database, since = 0) =>
   (
     await db
       .prepare(
-        'SELECT name, MIN(time_ms) AS time, car, created_at AS at FROM tokyo_laps WHERE created_at >= ? GROUP BY lower(name) ORDER BY time, at LIMIT ?',
+        `SELECT l.*, EXISTS (SELECT 1 FROM tokyo_ghosts g WHERE g.lap_id = l.id) AS ghost FROM (
+          SELECT id, name, MIN(time_ms) AS time, car, created_at AS at FROM tokyo_laps WHERE created_at >= ? GROUP BY lower(name)
+        ) l ORDER BY l.time, l.at LIMIT ?`,
       )
       .bind(since, TOP_N)
       .all<LapRow>()
@@ -79,6 +107,16 @@ export async function laps(request: Request, db: D1Database, url: URL): Promise<
     return json({ laps: await fastest(db, since) }, 200, { 'cache-control': 'public, max-age=15' })
   }
 
+  // GET /api/laps/:id/ghost: the recorded path of a lap, to race against
+  const ghost = url.pathname.match(/^\/api\/laps\/(\d+)\/ghost$/)
+  if (ghost && request.method === 'GET') {
+    const row = await db
+      .prepare('SELECT tape FROM tokyo_ghosts WHERE lap_id = ?')
+      .bind(Number(ghost[1]))
+      .first<{ tape: string }>()
+    return row ? json(row, 200, { 'cache-control': 'public, max-age=3600' }) : fail(404, 'That lap was not recorded.')
+  }
+
   // POST /api/laps/start: called when a race starts. The id it returns is needed to post the lap.
   if (url.pathname === '/api/laps/start' && request.method === 'POST') {
     const ip = await ipHash(request)
@@ -91,16 +129,19 @@ export async function laps(request: Request, db: D1Database, url: URL): Promise<
     return json({ runId })
   }
 
-  // POST /api/laps: post a lap { runId, name, time, car }, with the time in milliseconds
+  // POST /api/laps: post a lap { runId, name, time, car, tape }, with the time in milliseconds
   if (url.pathname === '/api/laps' && request.method === 'POST') {
-    const body = await readBody(request)
+    const body = await readBody(request, MAX_BODY)
     if (!body || typeof body.runId !== 'string') return fail(400, 'Bad request')
     const name = cleanName(body.name)
     if (!name) return fail(422, BAD_NAME)
-    const { time, car } = body
+    const { time, car, tape } = body
     if (typeof car !== 'string' || !CARS.includes(car)) return fail(422, 'That car is not in the game.')
     if (typeof time !== 'number' || !Number.isInteger(time) || time < MIN_LAP_MS || time > MAX_LAP_MS)
       return fail(422, 'That lap time is not possible.')
+    const recorded = time < MAX_SECONDS * 1000
+    if (recorded && typeof tape !== 'string') return fail(422, 'Reload the game, then race again to post a time.')
+    if (recorded && !drivable(tape as string, time / 1000)) return fail(422, 'That lap time is not possible.')
 
     const run = await db
       .prepare('SELECT started_at, used FROM tokyo_runs WHERE id = ?')
@@ -119,10 +160,21 @@ export async function laps(request: Request, db: D1Database, url: URL): Promise<
     const claimed = await db.prepare('UPDATE tokyo_runs SET used = 1 WHERE id = ? AND used = 0').bind(body.runId).run()
     if (claimed.meta.changes !== 1) return fail(409, 'That lap is already posted.')
 
-    await db
-      .prepare('INSERT INTO tokyo_laps (name, time_ms, car, created_at, ip_hash) VALUES (?, ?, ?, ?, ?)')
-      .bind(name, time, car, now, ip)
-      .run()
+    await db.batch([
+      db
+        .prepare('INSERT INTO tokyo_laps (name, time_ms, car, created_at, ip_hash) VALUES (?, ?, ?, ?, ?)')
+        .bind(name, time, car, now, ip),
+      ...(recorded
+        ? [db.prepare('INSERT INTO tokyo_ghosts (lap_id, tape) VALUES (last_insert_rowid(), ?)').bind(tape)]
+        : []),
+      // Only a name's fastest lap is on the board, so the other recordings can go.
+      db
+        .prepare(
+          `DELETE FROM tokyo_ghosts WHERE lap_id IN (SELECT id FROM tokyo_laps WHERE lower(name) = lower(?1))
+            AND lap_id <> (SELECT id FROM tokyo_laps WHERE lower(name) = lower(?1) ORDER BY time_ms, created_at LIMIT 1)`,
+        )
+        .bind(name),
+    ])
     const best = await db
       .prepare('SELECT MIN(time_ms) AS time FROM tokyo_laps WHERE lower(name) = lower(?)')
       .bind(name)
@@ -144,12 +196,13 @@ export async function adminLaps(request: Request, db: D1Database, url: URL): Pro
       .prepare(
         'SELECT id, name, time_ms AS time, car, created_at AS at FROM tokyo_laps ORDER BY created_at DESC LIMIT 200',
       )
-      .all<LapRow & { id: number }>()
+      .all<LapRow>()
     return json({ laps: rows.results })
   }
   const m = url.pathname.match(/^\/api\/admin\/laps\/(\d+)$/)
   if (m && request.method === 'DELETE') {
     const r = await db.prepare('DELETE FROM tokyo_laps WHERE id = ?').bind(Number(m[1])).run()
+    await db.prepare('DELETE FROM tokyo_ghosts WHERE lap_id = ?').bind(Number(m[1])).run()
     return json({ deleted: r.meta.changes })
   }
   return fail(404, 'Not found')

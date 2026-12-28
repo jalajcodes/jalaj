@@ -177,6 +177,7 @@ export class Hud {
       const o = u.officer?.h.pos ?? u.d.v.pos
       dot(o.x, o.z, Math.floor(G.time * 5) % 2 ? '#ff4b3a' : '#ffffff', 4)
     }
+    if (G.ghost.active) dot(G.ghost.pos.x, G.ghost.pos.z, '#8fe6ff', 4)
     for (const t of G.missions.targets)
       dot(t.x, t.z, { goal: '#56d6e0', contact: '#ffb23e', enemy: '#ff5a43' }[t.kind], 6, true)
 
@@ -262,12 +263,12 @@ export class Hud {
     this.set('objective', heat.level > 0 && !m.active ? 'Get out of sight until the search ends' : m.objective)
     this.show('objective', !!$('objective').textContent)
     const t = m.targets[0]
-    const best = G.laps[0]
+    const best = m.rival ?? G.laps[0]
     this.set(
       'distance',
       m.lapClock !== null
         ? best
-          ? `Best ${lapTime(best.time)}`
+          ? `${m.rival ? 'Shadow' : 'Best'} ${lapTime(best.time)}`
           : ''
         : t
           ? `${Math.round(dist2(t.x, t.z, p.pos.x, p.pos.z))} m`
