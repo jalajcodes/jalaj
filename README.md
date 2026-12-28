@@ -31,7 +31,7 @@ The story behind it is in [this post](https://jalaj.fyi/blog/an-open-world-drivi
   - a cursor-reactive skills field and a soft glow that trails the pointer
   - a circular theme-switch transition (View Transitions API) and native page transitions
   - **Shoot the page:** the footer button (on every page) or typing the word `shoot` starts an Asteroids-style game where your bullets destroy the page's own words and letters. Fly off the top or bottom edge and the page scrolls. Arrow keys or WASD to fly, Space to fire, M to mute, Esc to exit, with on-screen buttons on touch screens. Sound is synthesised with the Web Audio API (no audio files) and the mute choice is remembered. The code is `src/scripts/asteroids.ts`, loaded only when you start it, and exiting reloads the page to put everything back.
-- **Leaderboard:** after a game of Shoot the page, a score above 50 can be posted under a name. The top scores show under the "Game over" panel and on `/leaderboard`. Scores live in a Cloudflare D1 database behind a small Worker (`worker/index.ts`) that only answers `/api/*`; every other request is a plain static file.
+- **Leaderboard:** after a game of Shoot the page, a score above 50 can be posted under a name. The top scores show under the "Game over" panel and on `/leaderboard`. Bay Loop lap times from Tokyo Bay Nights have their own tab there. Both live in a Cloudflare D1 database behind a small Worker (`worker/index.ts`) that only answers `/api/*`; every other request is a plain static file.
 - **Theme:** dark by default, with a light mode. A saved choice wins. There is no flash on load.
 - **Accessibility and motion:** all animation respects `prefers-reduced-motion`, and the pointer effects are skipped on touch screens.
 - **Links:** external links open in a new tab.
@@ -107,12 +107,14 @@ wrangler.jsonc  Worker config and the jalaj.fyi custom domains
 
 The Worker in `worker/index.ts` handles `GET /api/scores` (top 20), `POST /api/scores/start` (a game begins and gets an id) and `POST /api/scores` (post a score). It creates its own tables on the first request.
 
-- **What is stored:** the chosen name, the score, the time, and a one-way hash of the IP address that is used only for rate limiting. Nothing else.
-- **Checks:** a score must be above 50, a name is 2 to 16 letters, numbers or spaces without profanity, each game id can be used once, the score has to fit the time played, and each address is limited to 3 posts an hour. Scores come from the visitor's browser, so these checks raise the bar but cannot make the board tamper-proof.
-- **The database:** one shared D1 database, `jalaj-fyi` (APAC), bound as `DB` in `wrangler.jsonc`. It is meant for more than the leaderboard, so each feature prefixes its tables; the leaderboard uses `leaderboard_scores` and `leaderboard_runs`. It was created with `npx wrangler d1 create jalaj-fyi --location apac`.
+`worker/laps.ts` does the same for Tokyo Bay Nights lap times: `GET /api/laps` (each name's fastest lap, top 20), `POST /api/laps/start` (a race begins) and `POST /api/laps` (post a lap). What both share is in `worker/shared.ts`.
+
+- **What is stored:** the chosen name, the score or lap time and car, the date, and a one-way hash of the IP address that is used only for rate limiting. Nothing else.
+- **Checks:** a score must be above 50, a name is 2 to 16 letters, numbers or spaces without profanity, each game id can be used once, the score has to fit the time played, and each address is limited to 3 posts an hour. A lap must be 38 seconds or more, cannot be longer than the time since its race began, and is limited to 20 posts an hour. Scores come from the visitor's browser, so these checks raise the bar but cannot make the board tamper-proof.
+- **The database:** one shared D1 database, `jalaj-fyi` (APAC), bound as `DB` in `wrangler.jsonc`. It is meant for more than the leaderboard, so each feature prefixes its tables; the leaderboard uses `leaderboard_scores` and `leaderboard_runs`, and the lap times use `tokyo_laps` and `tokyo_runs`. It was created with `npx wrangler d1 create jalaj-fyi --location apac`.
 - **Local testing:** `npm run preview:worker` uses a throwaway local database in `.wrangler/state`.
-- **Admin:** `/admin` (not linked, `noindex`) lists recent scores and deletes one. It talks to `/api/admin/*`, which answers only with `Authorization: Bearer <ADMIN_TOKEN>`. Turn it on once with `npx wrangler secret put ADMIN_TOKEN` (pick a long random value); until then the routes return 503.
-- **Removing a score:** `npx wrangler d1 execute jalaj-fyi --remote --command "DELETE FROM leaderboard_scores WHERE name = 'SomeName'"`.
+- **Admin:** `/admin` (not linked, `noindex`) lists recent scores and lap times and deletes them. It talks to `/api/admin/*`, which answers only with `Authorization: Bearer <ADMIN_TOKEN>`. Turn it on once with `npx wrangler secret put ADMIN_TOKEN` (pick a long random value); until then the routes return 503.
+- **Removing a score:** `npx wrangler d1 execute jalaj-fyi --remote --command "DELETE FROM leaderboard_scores WHERE name = 'SomeName'"` (or `tokyo_laps`).
 - **With `npm run dev`:** `/api` is passed to port 8787, so keep `npm run preview:worker` running in a second terminal to use the leaderboard. Without it, the game says high scores aren't available.
 
 ## History

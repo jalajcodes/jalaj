@@ -3,20 +3,42 @@ import Base from '../layouts/Base.astro'
 import Chars from '../components/Chars.astro'
 ---
 
-<Base
-  title="Leaderboard"
-  description="Top scores in Shoot the page, the game where you blast this site's own words."
-  noindex
->
+<Base title="Leaderboard" description="Top scores in Shoot the page and the fastest laps in Tokyo Bay Nights." noindex>
   <h1 class="font-display text-[clamp(2.4rem,9vw,6rem)] leading-none">
     <Chars text="Leaderboard" />
   </h1>
-  <p class="rise mt-6 max-w-2xl text-lg text-muted" style="--d:400ms">
+  <div role="group" aria-label="Game" class="mt-8 flex flex-wrap gap-2 font-mono text-sm">
+    <button
+      type="button"
+      data-game="shoot"
+      class="cursor-pointer rounded-full border border-line px-4 py-1.5 transition-colors hover:border-brand aria-pressed:border-brand aria-pressed:text-brand"
+      aria-pressed="true"
+    >
+      Shoot the page
+    </button>
+    <button
+      type="button"
+      data-game="tokyo"
+      class="cursor-pointer rounded-full border border-line px-4 py-1.5 transition-colors hover:border-brand aria-pressed:border-brand aria-pressed:text-brand"
+      aria-pressed="false"
+    >
+      Tokyo Bay Nights
+    </button>
+  </div>
+  <p data-about="shoot" class="rise mt-6 max-w-2xl text-lg text-muted" style="--d:400ms">
     Play{' '}
     <button type="button" data-shoot-page class="sweep cursor-pointer text-brand">
       Shoot the page
     </button>{' '}
     and score more than 50 to put your name here. Arrow keys or WASD to fly, Space to fire.
+  </p>
+  <p data-about="tokyo" class="mt-6 max-w-2xl text-lg text-muted" hidden>
+    Drive{' '}
+    <a href="/tokyo-bay-nights/" class="sweep text-brand">
+      Tokyo Bay Nights
+    </a>{' '}
+    up to the start line on the bay bridge, finish a lap of the Bay Loop and post your time. Each name shows its fastest
+    lap.
   </p>
 
   <div class="mt-10 flex max-w-xl items-center justify-between gap-4 font-mono text-sm">
@@ -46,8 +68,8 @@ import Chars from '../components/Chars.astro'
   </div>
 
   <p class="mt-8 max-w-xl font-mono text-xs leading-relaxed text-muted">
-    Scores are reported by your browser, so treat the board as a bit of fun. Names and scores are public. A one-way hash
-    of your IP address is kept only to limit spam, and nothing else is stored.
+    Scores and lap times are reported by your browser, so treat the boards as a bit of fun. Names, scores, times and
+    cars are public. A one-way hash of your IP address is kept only to limit spam, and nothing else is stored.
   </p>
 </Base>
 
@@ -73,38 +95,76 @@ import Chars from '../components/Chars.astro'
     return 'just now'
   }
   const MEDALS = ['🥇', '🥈', '🥉']
-  let me = ''
-  let best = 0
-  try {
-    me = (localStorage.getItem('jj-asteroids-name') ?? '').toLowerCase()
-    best = Number(localStorage.getItem('jj-asteroids-best')) || 0
-  } catch {}
-  if (best > 0) {
-    const mine = document.getElementById('mybest')!
-    mine.textContent = `Your best: ${best}`
-    mine.classList.remove('hidden')
-  }
-
-  const load = async (period: 'all' | 'week') => {
+  const remembered = (key: string) => {
     try {
-      const r = await fetch(period === 'week' ? '/api/scores?period=week' : '/api/scores')
+      return localStorage.getItem(key) ?? ''
+    } catch {
+      return ''
+    }
+  }
+  const lapTime = (ms: number) => {
+    const c = Math.round(ms / 10)
+    return `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`
+  }
+  type Row = { name: string; at: number; value: string; note?: string }
+  const best = Number(remembered('jj-asteroids-best')) || 0
+  const GAMES = {
+    shoot: {
+      api: '/api/scores',
+      me: remembered('jj-asteroids-name'),
+      best: best > 0 ? `Your best: ${best}` : '',
+      empty: [
+        'No scores yet. Be the first: score 51 or more.',
+        'Nobody has scored this week yet. The crown is free: score 51 or more.',
+      ],
+      rows: (d: any): Row[] =>
+        d.scores.map((s: { name: string; score: number; at: number }) => ({ ...s, value: String(s.score) })),
+    },
+    tokyo: {
+      api: '/api/laps',
+      me: remembered('tokyo-bay-nights:name'),
+      best: '',
+      empty: ['No lap times yet. Be the first.', 'Nobody has posted a lap this week yet.'],
+      rows: (d: any): Row[] =>
+        d.laps.map((l: { name: string; time: number; car: string; at: number }) => ({
+          ...l,
+          value: lapTime(l.time),
+          note: l.car,
+        })),
+    },
+  }
+  let game: keyof typeof GAMES = new URLSearchParams(location.search).get('game') === 'tokyo' ? 'tokyo' : 'shoot'
+  let period = 'all'
+
+  const load = async () => {
+    const G = GAMES[game]
+    const asked = `${game} ${period}`
+    const me = G.me.toLowerCase()
+    const mybest = document.getElementById('mybest')!
+    mybest.textContent = G.best
+    mybest.classList.toggle('hidden', !G.best)
+    document
+      .querySelectorAll<HTMLElement>('[data-about]')
+      .forEach((p) => p.toggleAttribute('hidden', p.dataset.about !== game))
+    for (const [key, value] of [
+      ['game', game],
+      ['period', period],
+    ])
+      document
+        .querySelectorAll<HTMLElement>(`[data-${key}]`)
+        .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[key] === value)))
+    try {
+      const r = await fetch(period === 'week' ? `${G.api}?period=week` : G.api)
       if (!r.ok) throw new Error('unavailable')
-      const { scores } = (await r.json()) as { scores: { name: string; score: number; at: number }[] }
+      const rows = G.rows(await r.json())
+      if (asked !== `${game} ${period}`) return
       root.replaceChildren()
-      if (!scores.length) {
-        root.append(
-          el(
-            'p',
-            'font-mono text-sm text-muted',
-            period === 'week'
-              ? 'Nobody has scored this week yet. The crown is free: score 51 or more.'
-              : 'No scores yet. Be the first: score 51 or more.',
-          ),
-        )
+      if (!rows.length) {
+        root.append(el('p', 'font-mono text-sm text-muted', G.empty[period === 'week' ? 1 : 0]))
         return
       }
       const list = el('ol', 'divide-y divide-line border-y border-line')
-      scores.forEach((s, i) => {
+      rows.forEach((s, i) => {
         const mine = !!me && s.name.toLowerCase() === me
         const row = el(
           'li',
@@ -114,24 +174,25 @@ import Chars from '../components/Chars.astro'
         const who = el('span', 'min-w-0 truncate')
         who.append(el('span', mine ? 'font-bold text-brand' : 'text-fg', s.name))
         if (mine) who.append(el('span', 'ml-2 text-xs text-brand', 'you'))
-        who.append(el('span', 'ml-3 text-xs text-muted', ago(s.at)))
-        row.append(who, el('span', 'text-lg font-semibold text-brand', String(s.score)))
+        who.append(el('span', 'ml-3 text-xs text-muted', s.note ? `${s.note}, ${ago(s.at)}` : ago(s.at)))
+        row.append(who, el('span', 'text-lg font-semibold text-brand', s.value))
         list.append(row)
       })
       root.append(list)
     } catch {
+      if (asked !== `${game} ${period}`) return
       root.replaceChildren(
         el('p', 'font-mono text-sm text-muted', 'The leaderboard is only available on the live site.'),
       )
     }
   }
 
-  const tabs = [...document.querySelectorAll<HTMLButtonElement>('[data-period]')]
-  tabs.forEach((t) =>
-    t.addEventListener('click', () => {
-      tabs.forEach((o) => o.setAttribute('aria-pressed', String(o === t)))
-      void load(t.dataset.period as 'all' | 'week')
+  document.querySelectorAll<HTMLElement>('main [data-period], main [data-game]').forEach((b) =>
+    b.addEventListener('click', () => {
+      period = b.dataset.period ?? period
+      game = (b.dataset.game as keyof typeof GAMES) ?? game
+      void load()
     }),
   )
-  void load('all')
+  void load()
 </script>

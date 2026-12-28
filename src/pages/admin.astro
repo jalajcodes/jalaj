@@ -46,6 +46,13 @@ import Base from '../layouts/Base.astro'
     <h2 class="mt-16 font-display text-4xl">Leaderboard admin</h2>
     <p id="scores-msg" class="mt-3 min-h-[1.5rem] font-mono text-sm text-hot" role="alert"></p>
     <ul id="rows" class="mt-4 max-w-2xl divide-y divide-line border-y border-line font-mono text-sm empty:hidden"></ul>
+
+    <h3 class="mt-10 font-display text-2xl">Tokyo Bay Nights lap times</h3>
+    <p id="laps-msg" class="mt-3 min-h-[1.5rem] font-mono text-sm text-muted" role="status"></p>
+    <ul
+      id="lap-rows"
+      class="mt-4 max-w-2xl divide-y divide-line border-y border-line font-mono text-sm empty:hidden"
+    ></ul>
   </div>
 </Base>
 
@@ -61,6 +68,8 @@ import Base from '../layouts/Base.astro'
   const viewerClose = document.getElementById('viewer-close')!
   const scoresMsg = document.getElementById('scores-msg')!
   const rows = document.getElementById('rows')!
+  const lapsMsg = document.getElementById('laps-msg')!
+  const lapRows = document.getElementById('lap-rows')!
 
   let token = ''
   const auth = () => ({ authorization: `Bearer ${token}` })
@@ -82,7 +91,8 @@ import Base from '../layouts/Base.astro'
     authGate.classList.add('hidden')
     adminContent.classList.remove('hidden')
     void loadDrafts()
-    void loadScores(await r.json())
+    loadScores(await r.json())
+    void loadLaps()
   }
 
   document.getElementById('login')!.addEventListener('submit', (e) => {
@@ -166,35 +176,41 @@ import Base from '../layouts/Base.astro'
   })
 
   // --- Scores ---
-  async function loadScores(data?: { scores: { id: number; name: string; score: number; at: number }[] }) {
-    if (!data) {
-      const r = await fetch('/api/admin/scores', { headers: auth() })
-      if (!r.ok) return
-      data = await r.json()
-    }
-    rows.replaceChildren()
-    if (!data!.scores.length) {
-      scoresMsg.textContent = 'No scores yet.'
-      return
-    }
-    for (const s of data!.scores) {
+  type Entry = { id: number; name: string; at: number; score: number; time: number; car: string }
+  const lapTime = (ms: number) => `${Math.floor(ms / 60000)}:${((ms % 60000) / 1000).toFixed(2).padStart(5, '0')}`
+
+  function showEntries(list: HTMLElement, path: string, entries: Entry[], what: (e: Entry) => string) {
+    list.replaceChildren()
+    for (const e of entries) {
       const li = document.createElement('li')
       li.className = 'flex items-center justify-between gap-3 px-1 py-2'
       const text = document.createElement('span')
       text.className = 'min-w-0 truncate'
-      text.textContent = `${s.name} · ${s.score} · ${new Date(s.at).toLocaleString()}`
+      text.textContent = `${e.name} · ${what(e)} · ${new Date(e.at).toLocaleString()}`
       const del = document.createElement('button')
       del.type = 'button'
       del.textContent = 'Delete'
       del.className = 'cursor-pointer rounded border border-line px-3 py-1 hover:border-hot hover:text-hot'
       del.addEventListener('click', async () => {
-        if (!confirm(`Delete ${s.name}'s score of ${s.score}?`)) return
-        const d = await fetch(`/api/admin/scores/${s.id}`, { method: 'DELETE', headers: auth() })
+        if (!confirm(`Delete ${e.name}'s ${what(e)}?`)) return
+        const d = await fetch(`/api/admin/${path}/${e.id}`, { method: 'DELETE', headers: auth() })
         if (d.ok) li.remove()
         else scoresMsg.textContent = 'Could not delete.'
       })
       li.append(text, del)
-      rows.append(li)
+      list.append(li)
     }
+  }
+
+  function loadScores(data: { scores: Entry[] }) {
+    if (!data.scores.length) scoresMsg.textContent = 'No scores yet.'
+    showEntries(rows, 'scores', data.scores, (e) => `score of ${e.score}`)
+  }
+
+  async function loadLaps() {
+    const r = await fetch('/api/admin/laps', { headers: auth() })
+    const { laps } = r.ok ? ((await r.json()) as { laps: Entry[] }) : { laps: [] }
+    lapsMsg.textContent = r.ok ? (laps.length ? '' : 'No lap times yet.') : 'Could not load the lap times.'
+    showEntries(lapRows, 'laps', laps, (e) => `lap of ${lapTime(e.time)} in the ${e.car}`)
   }
 </script>

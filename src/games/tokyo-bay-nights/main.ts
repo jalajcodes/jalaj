@@ -4,6 +4,7 @@ import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { Game, PAINTS, UPGRADES } from './game'
 import { Hud } from './hud'
 import { Input } from './input'
+import { Laps } from './laps'
 import { Photo } from './photo'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -22,7 +23,7 @@ const store = {
     } catch {}
   },
 }
-type Mode = 'title' | 'play' | 'pause' | 'map' | 'garage' | 'photo'
+type Mode = 'title' | 'play' | 'pause' | 'map' | 'garage' | 'photo' | 'laps'
 
 async function boot() {
   const progress = async (p: number, label: string) => {
@@ -79,6 +80,7 @@ async function boot() {
     else if (document.pointerLockElement) document.exitPointerLock()
     if (m !== 'title') game.audio.suspend(m !== 'play')
     if (m === 'map') game.hud.drawBig()
+    if (m === 'laps') laps.open()
     if (m === 'garage') {
       drawGarage()
       $('leave').focus()
@@ -142,6 +144,15 @@ async function boot() {
     )
   }
   game.onGarage = () => go('garage')
+  const laps = new Laps(game, store)
+  game.onRace = () => laps.start()
+  // The race still has to pay out in this same step, so the screen waits for it.
+  game.onLap = (lap) => {
+    laps.finish(lap)
+    queueMicrotask(() => go('laps'))
+  }
+  $('to-laps').addEventListener('click', () => go('laps'))
+  $('laps-close').addEventListener('click', () => go('play'))
   $('leave').addEventListener('click', () => go('play'))
 
   const field = (id: string) => $<HTMLInputElement>(id)
@@ -180,6 +191,7 @@ async function boot() {
   q.addEventListener('change', () => {
     store.set('quality', (quality = q.value))
     applyQuality()
+    warm()
   })
   const range = (id: string, d: string, fn: (v: number) => void) => {
     const e = $<HTMLInputElement>(id)
@@ -242,6 +254,25 @@ async function boot() {
   skyOnly.add(band, floor)
   game.scene.environment = pm.fromScene(skyOnly).texture
 
+  /** Draws everything once, including what is hidden or off screen, so rain and first shots do not stop to build shaders. */
+  const warm = () => {
+    const was: [THREE.Object3D, boolean, boolean][] = []
+    game.scene.traverse((o) => {
+      was.push([o, o.visible, o.frustumCulled])
+      o.visible = true
+      o.frustumCulled = false
+    })
+    if (quality === 'high') game.city.wet(true)
+    pipeline.render()
+    game.city.wet(false)
+    mirrored = false
+    for (const [o, visible, culled] of was) {
+      o.visible = visible
+      o.frustumCulled = culled
+    }
+  }
+  warm()
+
   const clock = new THREE.Timer()
   let slow = 0
   renderer.setAnimationLoop((now: number) => {
@@ -262,8 +293,10 @@ async function boot() {
       if (input.tapped('Escape', 'KeyP')) return go('pause')
       if (input.tapped('KeyM', 'Tab')) return go('map')
       if (input.tapped('KeyC') && !game.busy) return go('photo')
-    } else if (mode === 'pause' || mode === 'map' || mode === 'garage') {
-      if (mode === 'garage') {
+    } else if (mode === 'pause' || mode === 'map' || mode === 'garage' || mode === 'laps') {
+      if (mode === 'laps') {
+        if (input.tapped('Escape')) return go('play')
+      } else if (mode === 'garage') {
         if (input.tapped('Escape', 'KeyE')) return go('play')
       } else if (
         input.tapped('KeyP', 'KeyM') ||

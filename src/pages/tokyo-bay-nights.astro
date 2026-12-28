@@ -197,8 +197,9 @@ const TOUCH = [
           Look speed <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
         </label>
         <p class="links">
-          <a href="/">Leave the city</a>
+          <a href="/">Leave</a>
           <button id="to-photo">Photo mode</button>
+          <button id="to-laps">Lap times</button>
           <button id="wipe">Start over</button>
         </p>
       </div>
@@ -241,6 +242,44 @@ const TOUCH = [
         <p class="sub">Paint</p>
         <div id="paints"></div>
         <button id="leave">Back to the street</button>
+      </div>
+    </section>
+
+    <section id="laps" aria-label="Lap times">
+      <div class="panel">
+        <header>
+          <h2 id="laps-t" tabindex="-1">
+            Lap times
+          </h2>
+          <button id="laps-close">Keep driving</button>
+        </header>
+        <form id="lap-form" hidden>
+          <label for="racer">Name for the leaderboard</label>
+          <input
+            id="racer"
+            type="text"
+            minlength="2"
+            maxlength="16"
+            required
+            autocomplete="nickname"
+            spellcheck="false"
+          />
+          <button id="lap-post">Post my time</button>
+          <p class="sub">Your name, time and car will be public.</p>
+        </form>
+        <p id="lap-msg" role="status"></p>
+        <div class="tables">
+          <div>
+            <h3>Everyone</h3>
+            <p id="all-laps-none"></p>
+            <ol id="all-laps" class="times"></ol>
+          </div>
+          <div>
+            <h3>You, in this browser</h3>
+            <p id="my-laps-none"></p>
+            <ol id="my-laps" class="times"></ol>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -354,6 +393,7 @@ const TOUCH = [
   #pause,
   #map,
   #garage,
+  #laps,
   #photo,
   #error {
     position: fixed;
@@ -368,6 +408,7 @@ const TOUCH = [
   [data-mode='pause'] #pause,
   [data-mode='map'] #map,
   [data-mode='garage'] #garage,
+  [data-mode='laps'] #laps,
   [data-mode='photo'] #photo,
   [data-mode='error'] #error {
     display: grid;
@@ -427,6 +468,7 @@ const TOUCH = [
   #start,
   #resume,
   #leave,
+  #laps-close,
   #p-save,
   #closemap {
     padding: 14px 28px;
@@ -438,6 +480,7 @@ const TOUCH = [
   #start:hover,
   #resume:hover,
   #leave:hover,
+  #laps-close:hover,
   #p-save:hover,
   #closemap:hover {
     background: #ffd180;
@@ -820,12 +863,14 @@ const TOUCH = [
   }
   .links {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 20px;
+    gap: 0 12px;
   }
   .links button {
     min-height: 44px;
+    padding: 0;
     text-decoration: underline;
   }
   #drift {
@@ -843,7 +888,8 @@ const TOUCH = [
     color: var(--amber);
     font: 400 46px/1 var(--head);
   }
-  #garage {
+  #garage,
+  #laps {
     place-items: center start;
     padding: 24px clamp(20px, 5vw, 72px);
     overflow: auto;
@@ -853,6 +899,86 @@ const TOUCH = [
     display: grid;
     gap: 16px;
     width: min(560px, 100%);
+  }
+  #laps {
+    background: #0d1c22f2;
+  }
+  #laps .panel {
+    width: min(860px, 100%);
+  }
+  #laps-t {
+    outline: none;
+  }
+  #lap-form {
+    display: grid;
+    grid-template-columns: minmax(0, 260px) auto;
+    justify-content: start;
+    gap: 6px 12px;
+  }
+  #lap-form[hidden] {
+    display: none;
+  }
+  #lap-form label,
+  #lap-form p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  #racer {
+    min-width: 0;
+    height: 44px;
+    padding: 0 12px;
+    border: 2px solid #ffffff40;
+    background: var(--deep);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #lap-post {
+    min-height: 44px;
+    padding: 0 18px;
+    background: var(--ink);
+    color: #1c1405;
+    font-weight: 700;
+  }
+  #lap-post:disabled {
+    background: #ffffff1f;
+    color: #ffffffa6;
+  }
+  #lap-msg {
+    min-height: 24px;
+    color: #a5f0c0;
+  }
+  .tables {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr));
+    gap: 20px 40px;
+  }
+  .tables h3 {
+    margin-bottom: 6px;
+    font-size: 18px;
+  }
+  .times {
+    margin: 0 -8px;
+    padding: 0;
+    list-style: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .times li {
+    display: grid;
+    grid-template-columns: 24px 74px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 4px 8px;
+  }
+  .times span:nth-child(2) {
+    font-weight: 700;
+  }
+  .times span:nth-child(3) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .times .new {
+    background: var(--ink);
+    color: #1c1405;
   }
   .panel header {
     display: flex;

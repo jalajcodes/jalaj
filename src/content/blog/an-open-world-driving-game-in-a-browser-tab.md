@@ -96,6 +96,6 @@ It also settled where the time goes. In one measurement on my Mac, a frame neede
 
 ## Go for a drive
 
-[Play it here](/tokyo-bay-nights/). A keyboard and mouse work best, a gamepad works too, and phones get on-screen controls. Your progress is saved in your browser and goes nowhere else.
+[Play it here](/tokyo-bay-nights/). A keyboard and mouse work best, a gamepad works too, and phones get on-screen controls. Your progress is saved in your browser. Lap times of the Bay Loop can be posted, under a name you choose, to a [shared leaderboard](/leaderboard/?game=tokyo).
 
 If you only do one thing, take the red car from the garage to the long pier at sunset. The [source is on GitHub](https://github.com/jalajcodes/jalaj/tree/main/src/games/tokyo-bay-nights).

@@ -28,7 +28,13 @@ interface Pickup {
   /** Still flying out of someone's pocket. */
   toss?: THREE.Vector3
 }
+export interface Lap {
+  time: number
+  car: string
+  place: number
+}
 interface Save {
+  laps?: Lap[]
   money: number
   mission: number
   found: number[]
@@ -81,6 +87,8 @@ export class Game {
   bestDrift = 0
   /** Number of Bay Loop races won, which sets how good the next rivals are. */
   raceWins = 0
+  /** The five fastest laps of the Bay Loop, quickest first. */
+  laps: Lap[] = []
   /** The player's own coupe, the one the garage can tune. */
   mine: Vehicle | null = null
   tune: Tune = { engine: 0, tyres: 0, handling: 0 }
@@ -90,6 +98,9 @@ export class Game {
   held = false
   /** Set when the player asks for the tuning menu; the page opens it. */
   onGarage = () => {}
+  /** Called when a Bay Loop race starts, and when its lap is finished. */
+  onRace = () => {}
+  onLap = (_: Lap) => {}
   time = 0
   /** True while a fade, arrest or hospital scene is running, when nothing can hurt or chase the player. */
   busy = false
@@ -150,6 +161,7 @@ export class Game {
       this.bestJump = s.jump ?? 0
       this.bestDrift = s.drift ?? 0
       this.raceWins = s.race ?? 0
+      this.laps = s.laps ?? []
       this.paint = s.paint ?? this.paint
       Object.assign(this.tune, s.tune)
     } catch {}
@@ -166,10 +178,16 @@ export class Game {
       paint: this.paint,
       drift: this.bestDrift,
       race: this.raceWins,
+      laps: this.laps,
     }
     try {
       localStorage.setItem(SAVE, JSON.stringify(s))
     } catch {}
+  }
+  addLap(lap: Lap) {
+    this.laps = [...this.laps, lap].sort((a, b) => a.time - b.time).slice(0, 5)
+    this.save()
+    this.onLap(lap)
   }
   static wipe() {
     try {

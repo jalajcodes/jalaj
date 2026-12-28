@@ -3,6 +3,7 @@ import { PLACES } from './city'
 import { STEP, clamp, dist2, groundY, nodeAt } from './core'
 import type { Game } from './game'
 import type { Human } from './humans'
+import { lapTime } from './laps'
 import { Fighter } from './people'
 import type { Runner } from './highway'
 import { STOPS, TRACK_Z } from './rail'
@@ -26,6 +27,8 @@ export class Missions {
   objective = ''
   title = ''
   clock: number | null = null
+  /** Seconds into the current race lap. */
+  lapClock: number | null = null
   targets: Target[] = []
   private script: Script | null = null
   private fighters: Fighter[] = []
@@ -217,7 +220,7 @@ export class Missions {
     if (!this.script && !g.police.level && p.pos.y > 8 && dist2(R.x, R.z, p.pos.x, p.pos.z) < 16) {
       this.light(R.x, R.z, '#ffb23e', 2, p.pos.y - 0.2)
       this.prompt = p.car
-        ? `<b>E</b> Race the Bay Loop · win ¥${this.purse(1).toLocaleString('en')}`
+        ? `<b>E</b> Race the Bay Loop · win ¥${this.purse(1).toLocaleString('en')}${g.laps[0] ? ` · best ${lapTime(g.laps[0].time)}` : ''}`
         : 'Bring a car to race the Bay Loop'
       if (this.accept && p.car) {
         this.fare = true
@@ -271,7 +274,7 @@ export class Missions {
     this.script = null
     this.fare = false
     this.failure = ''
-    this.clock = null
+    this.clock = this.lapClock = null
     this.title = ''
     this.game.strays.push(...this.fighters)
     this.fighters = []
@@ -688,6 +691,7 @@ export class Missions {
     }
     g.held = false
     g.hud.toast('Go', '', 1)
+    g.onRace()
     g.audio.chime()
     const paces = this.rivals.map((r) => r.pace)
     for (const r of this.rivals) {
@@ -695,16 +699,20 @@ export class Missions {
       r.total = 0
     }
     let total = 0
+    let gain = 0
+    this.lapClock = 0
     let at = loop.locate(p.pos.x, p.pos.z).s
     let off = 0
     let place = 1
     while (total < loop.length) {
+      this.lapClock += STEP
       if (p.car?.wrecked || p.car?.sunk) throw new Failed('The car was destroyed.')
       const here = loop.locate(p.pos.x, p.pos.z)
       const lost = here.away > 14 || Math.abs(here.y - p.pos.y) > 5 || !p.car
       if (!lost) {
         const step = loop.span(at, here.s)
-        if (Math.abs(step) < 60) total += step
+        gain = Math.abs(step) < 60 ? step : 0
+        total += gain
         at = here.s
       }
       off = lost ? off + STEP : 0
@@ -721,6 +729,9 @@ export class Missions {
         : `Place ${place} of ${this.rivals.length + 1}, ${Math.max(0, Math.round(loop.length - total)).toLocaleString('en')} m to go`
       yield
     }
+    // The line is crossed partway through a step.
+    const time = this.lapClock - (gain > 0 ? ((total - loop.length) / gain) * STEP : 0)
+    g.addLap({ time, car: p.car!.spec.name, place })
     done(place)
   }
 

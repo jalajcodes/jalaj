@@ -5,6 +5,7 @@ import { HALF, ISLAND, PITCH, clamp, dist2, nodeAt } from './core'
 import type { Game } from './game'
 import type { Human } from './humans'
 import { TRACK_Z } from './rail'
+import { lapTime } from './laps'
 import { WEAPONS } from './player'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -261,8 +262,22 @@ export class Hud {
     this.set('objective', heat.level > 0 && !m.active ? 'Get out of sight until the search ends' : m.objective)
     this.show('objective', !!$('objective').textContent)
     const t = m.targets[0]
-    this.set('distance', t ? `${Math.round(dist2(t.x, t.z, p.pos.x, p.pos.z))} m` : '')
-    this.show('clock', m.clock !== null)
+    const best = G.laps[0]
+    this.set(
+      'distance',
+      m.lapClock !== null
+        ? best
+          ? `Best ${lapTime(best.time)}`
+          : ''
+        : t
+          ? `${Math.round(dist2(t.x, t.z, p.pos.x, p.pos.z))} m`
+          : '',
+    )
+    this.show('clock', m.clock !== null || m.lapClock !== null)
+    if (m.lapClock !== null) {
+      this.set('clock', lapTime(m.lapClock).slice(0, -1))
+      $('clock').classList.remove('low')
+    }
     if (m.clock !== null) {
       this.set('clock', `${Math.floor(m.clock / 60)}:${String(Math.floor(m.clock % 60)).padStart(2, '0')}`)
       $('clock').classList.toggle('low', m.clock < 10)

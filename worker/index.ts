@@ -1,5 +1,6 @@
-// Scores API for "Shoot the page". The site itself is static files; only /api/* runs this Worker
-// (see `run_worker_first` in wrangler.jsonc), so normal page loads never touch it. Scores live in D1.
+// Scores API for "Shoot the page"; the Tokyo Bay Nights lap times are in laps.ts. The site itself is static files;
+// only /api/* runs this Worker (see `run_worker_first` in wrangler.jsonc), so normal page loads never touch it. Scores
+// live in D1.
 //
 // The D1 database (`jalaj-fyi`) is shared by the whole site, so everything this feature creates is prefixed
 // `leaderboard_`. A future feature should create its own prefixed tables the same way.
@@ -9,21 +10,8 @@
 // leaderboard tamper-proof. What is stored: the chosen name, the score, the time, and a one-way hash of the IP
 // address that is used only for rate limiting.
 
-interface D1PreparedStatement {
-  bind(...values: unknown[]): D1PreparedStatement
-  run(): Promise<{ meta: { changes?: number } }>
-  all<T = unknown>(): Promise<{ results: T[] }>
-  first<T = unknown>(): Promise<T | null>
-}
-interface D1Database {
-  prepare(query: string): D1PreparedStatement
-  batch(statements: D1PreparedStatement[]): Promise<unknown[]>
-}
-interface Env {
-  DB: D1Database
-  ADMIN_TOKEN?: string // set with `wrangler secret put ADMIN_TOKEN`; the admin routes are off without it
-  GITHUB_TOKEN?: string // fine-grained PAT with Contents read/write on jalajcodes/jalaj
-}
+import { adminLaps, laps } from './laps'
+import { BAD_NAME, HOUR, WEEK_MS, cleanName, fail, ipHash, json, readBody, type D1Database, type Env } from './shared'
 
 const MIN_SCORE = 51 // a score has to be more than 50 to go on the board
 const MAX_SCORE = 20_000
@@ -33,22 +21,6 @@ const MAX_POINTS_PER_SECOND = 80 // generous: a perfect run scores roughly 60 to
 const MAX_RUN_AGE_MS = 2 * 60 * 60 * 1000
 const SUBMISSIONS_PER_HOUR = 3
 const RUNS_PER_HOUR = 40
-const HOUR = 60 * 60 * 1000
-
-// Unambiguous profanity only, matched against the name with spaces and symbols removed.
-const BLOCKED = ['fuck', 'shit', 'bitch', 'cunt', 'whore', 'slut', 'nigg', 'fagg', 'nazi', 'rape']
-
-const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'content-type': 'application/json; charset=utf-8',
-      'cache-control': 'no-store',
-      'x-content-type-options': 'nosniff',
-      ...headers,
-    },
-  })
-const fail = (status: number, error: string) => json({ error }, status)
 
 let ready: Promise<unknown> | null = null
 const init = (db: D1Database) =>
@@ -71,30 +43,11 @@ const init = (db: D1Database) =>
       throw e
     }))
 
-const ipHash = async (request: Request) => {
-  const ip = request.headers.get('cf-connecting-ip') ?? 'unknown'
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${ip}|jalaj.fyi`))
-  return [...new Uint8Array(digest)]
-    .slice(0, 8)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
-const cleanName = (raw: unknown) => {
-  if (typeof raw !== 'string') return null
-  const name = raw.normalize('NFKC').replace(/\s+/g, ' ').trim()
-  if (name.length < 2 || name.length > 16) return null
-  if (!/^[\p{L}\p{N} ._-]+$/u.test(name)) return null
-  const squashed = name.toLowerCase().replace(/[^a-z0-9]/g, '')
-  return BLOCKED.some((w) => squashed.includes(w)) ? null : name
-}
-
 interface ScoreRow {
   name: string
   score: number
   at: number
 }
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
 // `since` limits the board to recent scores (the weekly board); 0 means all time.
 const topScores = async (db: D1Database, since = 0) =>
   (
@@ -105,16 +58,6 @@ const topScores = async (db: D1Database, since = 0) =>
       .bind(since, TOP_N)
       .all<ScoreRow>()
   ).results
-
-async function readBody(request: Request, maxLen = 1024) {
-  const text = await request.text()
-  if (text.length > maxLen) return null
-  try {
-    return JSON.parse(text) as Record<string, unknown>
-  } catch {
-    return null
-  }
-}
 
 // Compare two strings without leaking where they differ (both are hashed first, then compared in full).
 const sameSecret = async (a: string, b: string) => {
@@ -204,6 +147,8 @@ async function admin(request: Request, env: Env, url: URL) {
   // Posts routes share the same auth
   if (url.pathname.startsWith('/api/admin/posts')) return posts(request, env, url)
 
+  if (url.pathname.startsWith('/api/admin/laps')) return adminLaps(request, env.DB, url)
+
   await init(env.DB)
   if (url.pathname === '/api/admin/scores' && request.method === 'GET') {
     const rows = await env.DB.prepare(
@@ -229,11 +174,14 @@ export default {
         if (origin && new URL(origin).host !== url.host) return fail(403, 'Forbidden')
         return await admin(request, env, url)
       }
-      if (!url.pathname.startsWith('/api/scores')) return fail(404, 'Not found')
+      const forLaps = /^\/api\/laps(\/|$)/.test(url.pathname)
+      if (!forLaps && !url.pathname.startsWith('/api/scores')) return fail(404, 'Not found')
 
       // Browsers send an Origin header on cross-site requests; refuse any that are not ours.
       const origin = request.headers.get('origin')
       if (origin && new URL(origin).host !== url.host) return fail(403, 'Forbidden')
+
+      if (forLaps) return await laps(request, db, url)
 
       await init(db)
       const now = Date.now()
@@ -267,7 +215,7 @@ export default {
         const body = await readBody(request)
         if (!body) return fail(400, 'Bad request')
         const name = cleanName(body.name)
-        if (!name) return fail(422, 'Pick a different name: 2 to 16 letters, numbers or spaces, and keep it friendly.')
+        if (!name) return fail(422, BAD_NAME)
         const score = body.score
         if (typeof score !== 'number' || !Number.isInteger(score) || score < MIN_SCORE || score > MAX_SCORE) {
           return fail(422, `Scores above ${MIN_SCORE - 1} go on the board.`)
