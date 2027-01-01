@@ -1,5 +1,6 @@
 import type { Game, Lap } from './game'
 import type { Rival } from './ghost'
+import { TRACKS, trackOf } from './tracks'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const PLACE = ['', '1st', '2nd', '3rd', '4th']
@@ -38,6 +39,7 @@ export class Laps {
   private lap: Lap | null = null
   private name: string
   private rival?: Rival
+  private track = 'loop'
 
   constructor(
     private game: Game,
@@ -45,6 +47,15 @@ export class Laps {
     private play: () => void,
   ) {
     this.name = memory.get('name', '')
+    $('lap-tracks').replaceChildren(
+      ...TRACKS.map(({ id, name }) => {
+        const b = document.createElement('button')
+        b.textContent = name
+        b.dataset.track = id
+        b.addEventListener('click', () => this.show(id))
+        return b
+      }),
+    )
     $('lap-form').addEventListener('submit', (e) => {
       e.preventDefault()
       void this.post()
@@ -65,7 +76,8 @@ export class Laps {
 
   open() {
     const { lap } = this
-    const { laps } = this.game
+    if (lap) this.track = lap.track ?? 'loop'
+    const laps = this.game.lapsOn(this.track)
     $('laps-t').textContent = lap ? [PLACE[lap.place], lapTime(lap.time)].filter(Boolean).join(' · ') : 'Lap times'
     $('lap-form').hidden = !lap
     $<HTMLInputElement>('racer').value = this.name
@@ -74,6 +86,18 @@ export class Laps {
         .filter(Boolean)
         .join(' '),
     )
+    this.show(this.track)
+    // Not the form: keys still held from driving would be typed into it.
+    $('laps-t').focus()
+  }
+
+  private show(track: string) {
+    this.track = track
+    const { lap } = this
+    const laps = this.game.lapsOn(track)
+    $('lap-tracks')
+      .querySelectorAll('button')
+      .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.track === track)))
     this.list(
       'my-laps',
       laps.map(({ time, car, place, tape }, i) => ({
@@ -81,14 +105,12 @@ export class Laps {
         who: car,
         note: PLACE[place],
         mark: laps[i] === lap,
-        race: tape ? () => void this.race({ name: 'your lap', time, car, tape }) : undefined,
+        race: tape ? () => void this.race({ name: 'your lap', time, car, tape, track }) : undefined,
       })),
-      'Finish a lap of the Bay Loop to set a time.',
+      `Finish a lap of the ${trackOf(track)!.name} to set a time.`,
     )
     this.list('all-laps', [], 'Loading the times')
     void this.load()
-    // Not the form: keys still held from driving would be typed into it.
-    $('laps-t').focus()
   }
 
   private verdict(lap: Lap, rival: Rival) {
@@ -120,16 +142,19 @@ export class Laps {
   }
 
   private async load() {
+    const { track } = this
     try {
-      const r = await fetch('/api/laps', { cache: 'no-store' })
+      const r = await fetch(`/api/laps?track=${track}`, { cache: 'no-store' })
       if (!r.ok) throw new Error(String(r.status))
-      this.everyone(((await r.json()) as { laps: Online[] }).laps)
+      const { laps } = (await r.json()) as { laps: Online[] }
+      if (track === this.track) this.everyone(laps)
     } catch {
-      this.list('all-laps', [], OFFLINE)
+      if (track === this.track) this.list('all-laps', [], OFFLINE)
     }
   }
 
   private everyone(laps: Online[]) {
+    const { track } = this
     const me = this.name.toLowerCase()
     this.list(
       'all-laps',
@@ -138,7 +163,7 @@ export class Laps {
         who: name,
         note: car,
         mark: !!me && name.toLowerCase() === me,
-        race: ghost ? () => void this.race({ id, name, time: time / 1000, car }) : undefined,
+        race: ghost ? () => void this.race({ id, name, time: time / 1000, car, track }) : undefined,
       })),
       'Nobody has posted a time yet. Be the first.',
     )
@@ -161,6 +186,7 @@ export class Laps {
           name: $<HTMLInputElement>('racer').value,
           time: Math.round(lap.time * 1000),
           car: lap.car,
+          track: lap.track,
           tape: lap.tape,
         }),
       })
@@ -175,7 +201,7 @@ export class Laps {
           ? `Posted. Your best is still ${lapTime(d.best / 1000)}, number ${d.rank} of everyone.`
           : `Posted. You are number ${d.rank} of everyone.`,
       )
-      this.everyone(d.laps)
+      if (this.track === lap.track) this.everyone(d.laps)
       $('laps-t').focus()
     } catch {
       this.say('Your time could not be posted. Check your connection and try again.')

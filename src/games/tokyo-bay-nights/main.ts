@@ -1,11 +1,13 @@
 import * as THREE from 'three/webgpu'
 import { pass } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
-import { Game, PAINTS, UPGRADES } from './game'
+import { Game, PAINTS, SHOWROOM, UPGRADES } from './game'
 import { Hud } from './hud'
 import { Input } from './input'
 import { Laps } from './laps'
 import { Photo } from './photo'
+import { Todoke } from './todoke'
+import { SPECS } from './vehicle'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = $<HTMLCanvasElement>('view')
@@ -23,7 +25,7 @@ const store = {
     } catch {}
   },
 }
-type Mode = 'title' | 'play' | 'pause' | 'map' | 'garage' | 'photo' | 'laps'
+type Mode = 'title' | 'play' | 'pause' | 'map' | 'garage' | 'photo' | 'laps' | 'arcade'
 
 /** Opened with #fps in the address: how fast this device runs the game, and where the time goes. */
 function speedometer(renderer: THREE.WebGPURenderer) {
@@ -93,6 +95,10 @@ async function boot() {
   let mode: Mode = 'title'
   const photo = new Photo(game, input)
   const go = (m: Mode) => {
+    if (m === 'photo' && game.rooms.inside) {
+      game.hud.toast('No photos in here', 'Step outside first.', 3)
+      m = 'play'
+    }
     if (mode === 'photo' && m !== 'photo') photo.close()
     if (m === 'photo') openPhoto()
     mode = m
@@ -102,15 +108,17 @@ async function boot() {
     input.needLock = m === 'photo'
     if (m === 'play') input.lock()
     else if (document.pointerLockElement) document.exitPointerLock()
-    if (m !== 'title') game.audio.suspend(m !== 'play')
+    if (m !== 'title') game.audio.suspend(m !== 'play' && m !== 'arcade')
     if (m === 'map') game.hud.drawBig()
     if (m === 'laps') laps.open()
     if (m === 'garage') {
       drawGarage()
-      $('leave').focus()
+      $('leave').focus({ preventScroll: true })
+      $('garage').scrollTop = 0
     }
     if (m === 'pause') {
       game.save()
+      code.value = $('cheat-msg').textContent = ''
       $('stats').textContent =
         `Jobs ${game.missions.index} of ${game.missions.total}, daruma ${game.found.length} of ${game.city.collectibles.length}, best jump ${game.bestJump} m, best drift ${game.bestDrift.toLocaleString('en')}`
       $('resume').focus()
@@ -124,6 +132,31 @@ async function boot() {
   }
   const drawGarage = () => {
     $('wallet').textContent = `¥${Math.round(game.player.money).toLocaleString('en')}`
+    $('garage-t').textContent = SPECS[game.current].name
+    $('fleet').replaceChildren(
+      ...SHOWROOM.map(({ id, cost }) => {
+        const s = SPECS[id]
+        const li = document.createElement('li')
+        const name = document.createElement('b')
+        name.textContent = s.name
+        const about = document.createElement('span')
+        about.textContent = `${Math.round(s.top * 3.6)} km/h`
+        const b = document.createElement('button')
+        const mine = !!game.owned[id]
+        b.textContent = id === game.current ? 'Driving' : mine ? 'Drive' : `¥${cost.toLocaleString('en')}`
+        b.disabled = id === game.current || (!mine && game.player.money < cost)
+        b.setAttribute('aria-label', `${b.textContent}, ${s.name}`)
+        b.addEventListener('click', () => {
+          if (mine) game.choose(id)
+          else game.buy(id)
+          drawGarage()
+          $('leave').focus({ preventScroll: true })
+        })
+        li.classList.toggle('mine', mine)
+        li.append(name, about, b)
+        return li
+      }),
+    )
     $('upgrades').replaceChildren(
       ...UPGRADES.map((u) => {
         const level = game.tune[u.id]
@@ -168,6 +201,43 @@ async function boot() {
     )
   }
   game.onGarage = () => go('garage')
+  const todoke = new Todoke($<HTMLCanvasElement>('cabinet'))
+  todoke.best = +store.get('todoke', '0') || 0
+  todoke.sound = (n, s) => game.audio.blip(n, s)
+  const insert = () => {
+    $('todoke-over').hidden = true
+    todoke.start()
+  }
+  todoke.onOver = (score, record) => {
+    store.set('todoke', String(todoke.best))
+    const won = Math.min(300, Math.floor(score / 10))
+    if (won) game.earn(won, 'Todoke')
+    $('todoke-t').textContent = record && score ? `New best: ${score}` : `Game over: ${score}`
+    $('todoke-won').textContent = won ? `The machine pays out ¥${won}.` : 'Deliver some parcels to win cash.'
+    const again = $<HTMLButtonElement>('todoke-again')
+    again.disabled = game.player.money < 10
+    $('todoke-over').hidden = false
+    ;(again.disabled ? $('todoke-leave') : again).focus()
+  }
+  game.rooms.onPlay = () => {
+    insert()
+    go('arcade')
+  }
+  $('todoke-again').addEventListener('click', () => {
+    game.earn(-10)
+    insert()
+  })
+  $('todoke-leave').addEventListener('click', () => go('play'))
+  $('todoke-quit').addEventListener('click', () => go('play'))
+  $('arcade').addEventListener('pointerdown', (e) => {
+    const r = $('cabinet').getBoundingClientRect()
+    if (!(e.target as HTMLElement).closest('button')) todoke.move(e.clientX < r.left + r.width / 2 ? -1 : 1)
+  })
+  addEventListener('keydown', (e) => {
+    if (mode !== 'arcade') return
+    const d = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[e.code]
+    if (d && !e.repeat) todoke.move(d)
+  })
   const laps = new Laps(game, store, () => go('play'))
   game.onRace = () => laps.start()
   // The race still has to pay out in this same step, so the screen waits for it.
@@ -197,6 +267,16 @@ async function boot() {
   $('p-save').addEventListener('click', () => (snap = true))
   $('p-close').addEventListener('click', () => go('play'))
   $('to-photo').addEventListener('click', () => go('photo'))
+  const code = $<HTMLInputElement>('code')
+  // The menu's own keys, like P and M, are letters in a code here.
+  code.addEventListener('keydown', (e) => e.stopPropagation())
+  $('cheat').addEventListener('submit', (e) => {
+    e.preventDefault()
+    const did = game.cheats.enter(code.value)
+    $('cheat-msg').textContent = did ?? 'That is not a code.'
+    if (did) code.value = ''
+    if (input.touch) code.blur()
+  })
   $('start').addEventListener('click', start)
   $('resume').addEventListener('click', () => go('play'))
   $('closemap').addEventListener('click', () => go('play'))
@@ -246,7 +326,7 @@ async function boot() {
     hadLock = on
   })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && (mode === 'play' || mode === 'photo')) go('pause')
+    if (document.hidden && (mode === 'play' || mode === 'photo' || mode === 'arcade')) go('pause')
   })
   addEventListener('pagehide', () => game.save())
   const useTouch = (on = true) => {
@@ -318,9 +398,20 @@ async function boot() {
       }
       return
     }
+    if (mode === 'arcade') {
+      if (input.tapped('Escape')) return go('play')
+      todoke.update(Math.min(dt, 0.05))
+      todoke.draw()
+      input.endFrame()
+      return
+    }
     if (mode === 'play') {
       if (input.tapped('Escape', 'KeyP')) return go('pause')
       if (input.tapped('KeyM', 'Tab')) return go('map')
+      if (input.tapped('KeyT')) {
+        go('pause')
+        return code.focus()
+      }
       if (input.tapped('KeyC') && !game.busy) return go('photo')
     } else if (mode === 'pause' || mode === 'map' || mode === 'garage' || mode === 'laps') {
       if (mode === 'laps') {

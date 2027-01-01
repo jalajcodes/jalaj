@@ -28,7 +28,7 @@ export class Police {
   constructor(private game: Game) {}
 
   crime(amount: number, floor = 0) {
-    if (this.game.busy) return
+    if (this.game.busy || this.game.missions.course?.street) return
     const before = this.level
     this.heat = Math.min(5.99, Math.max(this.heat + amount, floor))
     this.level = Math.floor(this.heat)

@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu'
+import { GATES } from './boats'
 import { PLACES } from './city'
-import { STEP, clamp, dist2, groundY, nodeAt } from './core'
+import { STEP, WATER_Y, clamp, dist2, groundY, nodeAt } from './core'
+import type { Course } from './courses'
 import type { Game } from './game'
 import type { Rival } from './ghost'
 import type { Human } from './humans'
@@ -34,6 +36,8 @@ export class Missions {
   targets: Target[] = []
   /** The recorded lap being raced, during a shadow race. */
   rival: Rival | null = null
+  /** The track being raced on, from the countdown to the finish. */
+  course: Course | null = null
   private script: Script | null = null
   private fighters: Fighter[] = []
   private cars: Vehicle[] = []
@@ -187,11 +191,12 @@ export class Missions {
   race(rival: Rival) {
     const g = this.game
     const p = g.player
-    const { loop, start } = g.highway
-    if (!this.free || !g.ghost.load(rival, loop)) return false
+    const course = g.courses.get(rival.track)
+    const { path, start } = course
+    if (!this.free || !g.ghost.load(rival, path)) return false
     p.halt()
-    const S = loop.at(start, -4.1)
-    if (p.car && (p.car.wrecked || p.car.sunk || p.car.health <= 0)) p.exit()
+    const S = path.at(start, -4.1)
+    if (p.car?.spec.boat || p.car?.wrecked || p.car?.sunk || (p.car && p.car.health <= 0)) p.exit()
     this.clearLine(S.x, S.z)
     if (!p.car)
       p.enter(
@@ -209,8 +214,8 @@ export class Missions {
     this.fare = true
     this.begin(
       'Shadow race',
-      `Beat ${rival.name}: ${lapTime(rival.time)} in the ${rival.car}.`,
-      this.lapOf([], () => {}),
+      `${course.name}. Beat ${rival.name}: ${lapTime(rival.time)} in the ${rival.car}.`,
+      this.lapOf(course, [], () => {}),
     )
     return true
   }
@@ -270,16 +275,36 @@ export class Missions {
     const R = PLACES.race
     if (!this.script && !g.police.level && p.pos.y > 8 && dist2(R.x, R.z, p.pos.x, p.pos.z) < 16) {
       this.light(R.x, R.z, '#ffb23e', 2, p.pos.y - 0.2)
-      this.prompt = p.car
-        ? `<b>E</b> Race the Bay Loop · win ¥${this.purse(1).toLocaleString('en')}${g.laps[0] ? ` · best ${lapTime(g.laps[0].time)}` : ''}`
-        : 'Bring a car to race the Bay Loop'
+      this.prompt = p.car ? `<b>E</b> Race the Bay Loop · ${this.stakes('loop')}` : 'Bring a car to race the Bay Loop'
       if (this.accept && p.car) {
         this.fare = true
         this.begin(
           'Bay Loop',
           'One lap against three locals. Loose cars and wet bends are your problem.',
-          this.street(),
+          this.street(g.courses.get('loop')),
         )
+      }
+    }
+    for (const c of g.courses.list) {
+      if (!c.street || this.script || g.police.level || p.pos.y > 4) continue
+      if (dist2(c.line.x, c.line.z, p.pos.x, p.pos.z) > 9) continue
+      this.light(c.line.x, c.line.z, '#ffb23e', 2)
+      const ready = p.car && !p.car.spec.boat
+      this.prompt = ready ? `<b>E</b> Race the ${c.name} · ${this.stakes(c.id)}` : `Bring a car to race the ${c.name}`
+      if (this.accept && ready) {
+        this.fare = true
+        this.begin(
+          c.name,
+          'One lap against three locals. The streets are closed, so use all of the road.',
+          this.street(c),
+        )
+      }
+    }
+    if (!this.script && !this.prompt && p.car?.spec.boat && !g.police.level && Math.abs(p.car.speed) < 8) {
+      this.prompt = `<b>E</b> Race the clock round the island${g.voyage ? ` · best ${lapTime(g.voyage)}` : ''}`
+      if (this.accept) {
+        this.fare = true
+        this.begin('Round the island', 'Pass between every pair of buoys and come all the way back.', this.buoys())
       }
     }
     if (!this.script && !this.prompt && p.car?.spec.id === 'taxi' && !g.police.level) {
@@ -336,13 +361,18 @@ export class Missions {
     this.game.rail.hold = false
     this.game.highway.target = 9
     for (const r of this.rivals) {
+      if (this.course?.street) {
+        this.game.traffic.drivers.push(this.game.traffic.adopt(r.v))
+        continue
+      }
       r.hold = false
       r.pace = 21
       r.corner = 9
       this.game.highway.runners.push(r)
     }
     this.rivals = []
-    this.rival = null
+    this.rival = this.course = null
+    this.game.courses.close(null)
     this.game.ghost.hide()
   }
 
@@ -538,7 +568,7 @@ export class Missions {
   }
 
   private *needCar(): Script {
-    while (!this.game.player.car) {
+    while (!this.game.player.car || this.game.player.car.spec.boat) {
       this.objective = 'Get in a fast car'
       this.targets = []
       yield
@@ -695,25 +725,38 @@ export class Missions {
     }
   }
 
-  private purse = (place: number) => [0, 700 + this.game.raceWins * 150, 300, 100, 0][Math.min(place, 4)]
+  private purse = (place: number, track: string) =>
+    [0, 700 + (this.game.wins[track] ?? 0) * 150, 300, 100, 0][Math.min(place, 4)]
+  private stakes(track: string) {
+    const best = this.game.best(track)
+    return `win ¥${this.purse(1, track).toLocaleString('en')}${best ? ` · best ${lapTime(best.time)}` : ''}`
+  }
 
-  /** One lap of the loop from a standing start. Returns the finishing place through the callback. */
+  /** One lap of a track from a standing start. Returns the finishing place through the callback. */
   private *lapOf(
+    course: Course,
     grid: { spec: string; lane: number; pace: number; corner: number; color: string }[],
     done: (n: number) => void,
   ): Script {
     const g = this.game
     const p = g.player
-    const { loop, start } = g.highway
+    const { path: loop, start } = course
     const S = loop.at(start)
     yield* this.needCar()
-    yield* this.reach('Drive up to the start line on the bay bridge', S.x, S.z, { r: 9, y: S.y })
+    yield* this.reach(`Drive to the start line of the ${course.name}`, S.x, S.z, { r: 9, y: S.y })
+    this.course = course
+    if (course.street) {
+      g.traffic.clear()
+      g.courses.close(course.id)
+    }
     const mine = p.car!
     const spot = loop.at(start, -4.1)
     mine.place(spot.x, spot.y + 0.08, spot.z, spot.yaw)
     p.camYaw = spot.yaw
-    for (const r of g.highway.runners) g.removeVehicle(r.v)
-    g.highway.runners = []
+    if (!course.street) {
+      for (const r of g.highway.runners) g.removeVehicle(r.v)
+      g.highway.runners = []
+    }
     this.clearLine(spot.x, spot.z)
     g.highway.target = 5
     for (const [i, r] of grid.entries()) {
@@ -726,6 +769,7 @@ export class Missions {
         r.corner,
         0,
         r.color,
+        loop,
       )
       run.hold = true
       run.v.pinned = true
@@ -765,9 +809,11 @@ export class Missions {
     }
     const every = Math.round(GAP / STEP)
     let steps = 0
+    let fair = true
     record()
     while (total < loop.length) {
       this.lapClock = ++steps * STEP
+      fair &&= !g.cheats.unfair
       g.ghost.at(this.lapClock)
       if (p.car?.wrecked || p.car?.sunk) throw new Failed('The car was destroyed.')
       const here = loop.locate(p.pos.x, p.pos.z)
@@ -789,21 +835,24 @@ export class Missions {
       const next = loop.at(at + 90)
       this.targets = lost ? [{ ...loop.at(at), kind: 'goal' }] : [{ ...next, kind: 'goal' }]
       this.objective = lost
-        ? 'Get back on the Loop'
+        ? 'Get back on the track'
         : `${this.standing(place, total)}, ${Math.max(0, Math.round(loop.length - total)).toLocaleString('en')} m to go`
       yield
     }
     // The line is crossed partway through a step.
     const time = this.lapClock - (gain > 0 ? ((total - loop.length) / gain) * STEP : 0)
-    g.addLap(
-      {
-        time,
-        car: p.car!.spec.name,
-        place: this.rival ? 0 : place,
-        tape: time < MAX_SECONDS ? pack(tape) : undefined,
-      },
-      this.rival ?? undefined,
-    )
+    if (fair)
+      g.addLap(
+        {
+          time,
+          car: p.car!.spec.name,
+          track: course.id,
+          place: this.rival ? 0 : place,
+          tape: time < MAX_SECONDS ? pack(tape) : undefined,
+        },
+        this.rival ?? undefined,
+      )
+    else g.hud.toast('Lap time not kept', 'A cheat was on during the race.', 6)
     done(place)
   }
 
@@ -814,9 +863,10 @@ export class Missions {
     return `${Math.abs(gap).toFixed(1)} s ${gap < 0 ? 'behind' : 'ahead of'} ${this.rival.name}`
   }
 
-  private *street(): Script {
+  private *street(course: Course): Script {
     const g = this.game
-    const k = Math.min(4, g.raceWins)
+    const wins = g.wins[course.id] ?? 0
+    const k = Math.min(4, wins)
     let place = 4
     const grid = [
       { spec: 'coupe', lane: 1, pace: 35 + k * 1.8, corner: 17 + k * 1.6, color: '#f0efe9' },
@@ -824,23 +874,57 @@ export class Missions {
       { spec: 'sport', lane: 0, pace: 37 + k * 1.8, corner: 18 + k * 1.6, color: '#0f7d83' },
     ]
     // The third rival starts a row ahead, so its lane is the player's.
-    yield* this.lapOf(grid, (n) => (place = n))
-    const won = this.purse(place)
-    if (place === 1) g.raceWins++
+    yield* this.lapOf(course, grid, (n) => (place = n))
+    const won = this.purse(place, course.id)
+    if (place === 1) g.wins[course.id] = wins + 1
     g.hud.banner(
       place === 1 ? 'You won' : `Place ${place}`,
       ['', 'The next grid will be quicker.', 'So close.', 'On the board, at least.', 'Bring a faster car.'][place],
       place === 1,
     )
-    if (won) g.earn(won, 'Bay Loop')
+    if (won) g.earn(won, course.name)
     g.save()
   }
 
   private *duel(): Script {
     this.game.env.forced = 1
     let place = 2
-    yield* this.lapOf([{ spec: 'sport', lane: 1, pace: 38, corner: 18, color: '#141518' }], (n) => (place = n))
+    yield* this.lapOf(
+      this.game.courses.get('loop'),
+      [{ spec: 'sport', lane: 1, pace: 38, corner: 18, color: '#141518' }],
+      (n) => (place = n),
+    )
     if (place > 1) throw new Failed('Shiraishi crossed the line first.')
+  }
+
+  private *buoys(): Script {
+    const g = this.game
+    const p = g.player
+    const boat = p.car!
+    const n = GATES.length
+    const ahead = ([x, z]: [number, number]) =>
+      dist2(x, z, p.pos.x, p.pos.z) + ((x - p.pos.x) * boat.fwd.x + (z - p.pos.z) * boat.fwd.z > 0 ? 0 : 80)
+    const first = GATES.reduce((a, b, i) => (ahead(b) < ahead(GATES[a]) ? i : a), 0)
+    const gate = (i: number) => GATES[(first + i) % n]
+    const far = GATES.reduce((t, _, i) => t + dist2(...gate(i), ...gate(i + 1)), 0)
+    const limit = far / (boat.spec.top * 0.52)
+    const at = (i: number, text: string) => this.reach(text, ...gate(i), { car: boat, r: 13, y: WATER_Y })
+    yield* at(0, 'Go through the first gate to start the clock')
+    this.clock = limit
+    let fair = true
+    for (let i = 1; i <= n; i++) {
+      const leg = at(i, `Gate ${i} of ${n}`)
+      while (!leg.next().done) {
+        fair &&= !g.cheats.unfair
+        yield
+      }
+    }
+    const time = limit - this.clock!
+    const record = fair && (!g.voyage || time < g.voyage)
+    if (record) g.voyage = time
+    g.hud.banner(`Home in ${lapTime(time)}`, record ? 'Your fastest run yet.' : 'The bay is yours.', true)
+    g.earn(600 + Math.round((this.clock! / limit) * 1500), 'Round the island')
+    g.save()
   }
 
   private *taxi(): Script {

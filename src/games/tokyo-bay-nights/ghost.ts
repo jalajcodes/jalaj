@@ -11,6 +11,7 @@ export interface Rival {
   time: number
   car: string
   tape: string
+  track: string
 }
 
 const a = new THREE.Quaternion()

@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro'
 import Chars from '../components/Chars.astro'
+import { TRACKS } from '../games/tokyo-bay-nights/tracks'
 ---
 
 <Base title="Leaderboard" description="Top scores in Shoot the page and the fastest laps in Tokyo Bay Nights." noindex>
@@ -37,9 +38,21 @@ import Chars from '../components/Chars.astro'
     <a href="/tokyo-bay-nights/" class="sweep text-brand">
       Tokyo Bay Nights
     </a>{' '}
-    up to the start line on the bay bridge, finish a lap of the Bay Loop and post your time. Each name shows its fastest
-    lap, and you can race a replay of it from Lap times in the game.
+    to a start line, finish a lap of any of the three tracks and post your time. Each name shows its fastest lap, and
+    you can race a replay of it from Lap times in the game.
   </p>
+  <div data-about="tokyo" role="group" aria-label="Track" class="mt-6 flex flex-wrap gap-2 font-mono text-sm" hidden>
+    {TRACKS.map(({ id, name }, i) => (
+      <button
+        type="button"
+        data-track={id}
+        class="cursor-pointer rounded-full border border-line px-4 py-1.5 transition-colors hover:border-brand aria-pressed:border-brand aria-pressed:text-brand"
+        aria-pressed={i === 0 ? 'true' : 'false'}
+      >
+        {name}
+      </button>
+    ))}
+  </div>
 
   <div class="mt-10 flex max-w-xl items-center justify-between gap-4 font-mono text-sm">
     <div role="group" aria-label="Time range" class="flex gap-2">
@@ -136,10 +149,11 @@ import Chars from '../components/Chars.astro'
   }
   let game: keyof typeof GAMES = new URLSearchParams(location.search).get('game') === 'tokyo' ? 'tokyo' : 'shoot'
   let period = 'all'
+  let track = 'loop'
 
   const load = async () => {
     const G = GAMES[game]
-    const asked = `${game} ${period}`
+    const asked = `${game} ${period} ${track}`
     const me = G.me.toLowerCase()
     const mybest = document.getElementById('mybest')!
     mybest.textContent = G.best
@@ -150,15 +164,18 @@ import Chars from '../components/Chars.astro'
     for (const [key, value] of [
       ['game', game],
       ['period', period],
+      ['track', track],
     ])
       document
         .querySelectorAll<HTMLElement>(`[data-${key}]`)
         .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[key] === value)))
     try {
-      const r = await fetch(period === 'week' ? `${G.api}?period=week` : G.api)
+      const r = await fetch(
+        `${G.api}?${new URLSearchParams({ ...(period === 'week' && { period }), ...(game === 'tokyo' && { track }) })}`,
+      )
       if (!r.ok) throw new Error('unavailable')
       const rows = G.rows(await r.json())
-      if (asked !== `${game} ${period}`) return
+      if (asked !== `${game} ${period} ${track}`) return
       root.replaceChildren()
       if (!rows.length) {
         root.append(el('p', 'font-mono text-sm text-muted', G.empty[period === 'week' ? 1 : 0]))
@@ -181,16 +198,17 @@ import Chars from '../components/Chars.astro'
       })
       root.append(list)
     } catch {
-      if (asked !== `${game} ${period}`) return
+      if (asked !== `${game} ${period} ${track}`) return
       root.replaceChildren(
         el('p', 'font-mono text-sm text-muted', 'The leaderboard is only available on the live site.'),
       )
     }
   }
 
-  document.querySelectorAll<HTMLElement>('main [data-period], main [data-game]').forEach((b) =>
+  document.querySelectorAll<HTMLElement>('main [data-period], main [data-game], main [data-track]').forEach((b) =>
     b.addEventListener('click', () => {
       period = b.dataset.period ?? period
+      track = b.dataset.track ?? track
       game = (b.dataset.game as keyof typeof GAMES) ?? game
       void load()
     }),

@@ -5,6 +5,28 @@ import { ENGINES, EngineVoice } from './engine'
 const hz = (n: number) => 440 * 2 ** ((n - 69) / 12)
 export const STATIONS = ['Radio off', 'Bayline FM 84.5', 'Drift Frequency', 'Quiet Pier']
 
+/** A vehicle near enough to hear, placed relative to the listener. */
+export interface Heard {
+  key: object
+  id: string
+  /** Metres away, how far to the right from -1 to 1, and metres a second towards the listener. */
+  far: number
+  side: number
+  closing: number
+  speed: number
+  throttle: number
+  top: number
+}
+interface Passer {
+  voice: EngineVoice
+  gain: GainNode
+  pan: StereoPannerNode
+  key: object | null
+  since: number
+}
+const EARSHOT = 48
+const SOUND = 343
+
 /** Every sound is synthesised at run time: engines, sirens, impacts, the sea and three generative radio stations. */
 export class AudioEngine {
   ctx?: AudioContext
@@ -14,6 +36,8 @@ export class AudioEngine {
   private music!: GainNode
   private noise!: AudioBuffer
   private eng?: EngineVoice
+  private passers: Passer[] = []
+  private ready = false
   private skid?: GainNode
   private road?: GainNode
   private wind?: GainNode
@@ -51,11 +75,21 @@ export class AudioEngine {
     const ready = Object.keys(ENGINES)
     const next = () => {
       const id = ready.shift()
-      if (!id) return
+      if (!id) {
+        this.ready = true
+        return
+      }
       this.eng!.prepare(id)
       setTimeout(next, 60)
     }
     setTimeout(next, 60)
+    this.passers = Array.from({ length: 4 }, () => {
+      const gain = c.createGain()
+      gain.gain.value = 0
+      const pan = c.createStereoPanner()
+      gain.connect(pan).connect(this.master)
+      return { voice: new EngineVoice(c, gain, undefined, this.eng!.layers), gain, pan, key: null, since: 0 }
+    })
     this.skid = this.squeal()
     this.road = this.loop(210, 0.5)
     this.wind = this.loop(900, 0.4)
@@ -214,6 +248,9 @@ export class AudioEngine {
     this.tone(698, 0.3, 0.09 * k, 'triangle')
     this.tone(1046, 0.22, 0.05 * k, 'triangle')
   }
+  blip(note: number, seconds: number) {
+    this.tone(hz(note), seconds, 0.09, 'square', (this.ctx?.currentTime ?? 0) + 0.005)
+  }
   chime(up = true) {
     const t = this.ctx?.currentTime ?? 0
     ;(up ? [74, 79, 81, 86] : [74, 69, 65]).forEach((n, i) =>
@@ -227,6 +264,34 @@ export class AudioEngine {
     const t = this.ctx?.currentTime ?? 0
     this.burst(2400, 0.4, 0.09, 'bandpass', t + 0.05)
     this.tone(980, 0.09, 0.08, 'square', t + 0.45)
+  }
+
+  /** Gives the nearest few vehicles an engine each, with the pitch rising as they come and falling as they go. */
+  traffic(all: Heard[], loud: number) {
+    const c = this.ctx
+    if (!c || !this.ready) return
+    const t = c.currentTime
+    const near = all
+      .filter((h) => h.far < EARSHOT)
+      .sort((a, b) => a.far - b.far)
+      .slice(0, this.passers.length)
+    for (const p of this.passers) {
+      const h = near.find((n) => n.key === p.key)
+      if (h || !p.key) continue
+      p.key = null
+      p.since = t
+      p.gain.gain.setTargetAtTime(0, t, 0.05)
+      p.voice.off()
+    }
+    for (const h of near) {
+      // A voice fades right out before another engine takes it over, or the change would click.
+      const p = this.passers.find((q) => q.key === h.key) ?? this.passers.find((q) => !q.key && t - q.since > 0.35)
+      if (!p) continue
+      p.key = h.key
+      p.voice.set(h.id, Math.abs(h.speed) / h.top, h.throttle, SOUND / (SOUND - clamp(h.closing, -70, 70)))
+      p.gain.gain.setTargetAtTime(loud * (1 - h.far / EARSHOT) ** 1.8, t, 0.08)
+      p.pan.pan.setTargetAtTime(clamp(h.side, -1, 1) * 0.8, t, 0.08)
+    }
   }
 
   update(

@@ -13,6 +13,11 @@ export const CURB = 0.16
 export const WATER_Y = -1.4
 export const ISLAND = { x0: -410, x1: 372, z0: -372, z1: 372, skirt: 30, depth: 9 }
 export const STEP = 1 / 60
+/** Wooden landing stages that reach out over the water. */
+export const JETTIES = [
+  { x0: -42, x1: -38, z0: 364, z1: 402 },
+  { x0: 364, x1: 402, z0: -2, z1: 2 },
+]
 
 export const nodeAt = (i: number) => -HALF + i * PITCH
 export const blockAt = (b: number) => -HALF + PITCH / 2 + b * PITCH
@@ -47,6 +52,7 @@ export function groundY(x: number, z: number) {
     return Math.abs(lx) < edge && Math.abs(lz) < edge ? CURB : 0
   }
   if (Math.abs(z) < 5 && x < ISLAND.x0 + 5 && x > -490) return 0
+  if (JETTIES.some((j) => x > j.x0 && x < j.x1 && z > j.z0 && z < j.z1)) return 0
   return seabedY(x, z)
 }
 

@@ -18,9 +18,9 @@ import {
 import { uNight } from './environment'
 import type { Game } from './game'
 import { Batch, board } from './geo'
+import type { Corner } from './tracks'
 import { SPECS, TRAFFIC_MIX, fast, type Vehicle } from './vehicle'
 
-type Corner = [x: number, z: number, radius: number]
 export interface Spot {
   x: number
   y: number
@@ -568,11 +568,21 @@ export class Highway {
     })
   }
 
-  add(game: Game, spec: string, s: number, lane: number, pace: number, corner: number, speed = 0, color?: string) {
-    const p = this.loop.at(s, LANES[lane])
+  add(
+    game: Game,
+    spec: string,
+    s: number,
+    lane: number,
+    pace: number,
+    corner: number,
+    speed = 0,
+    color?: string,
+    path = this.loop,
+  ) {
+    const p = path.at(s, LANES[lane])
     const v = game.addVehicle(SPECS[spec], p.x, p.y + 0.1 - groundY(p.x, p.z), p.z, p.yaw, color)
     v.body.setLinvel({ x: Math.sin(p.yaw) * speed, y: 0, z: Math.cos(p.yaw) * speed }, true)
-    return new Runner(v, this.loop, lane, pace, corner)
+    return new Runner(v, path, lane, pace, corner)
   }
 
   step(game: Game) {

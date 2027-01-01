@@ -6,7 +6,8 @@ import type { Frame } from './input'
 import { tumble } from './people'
 import { TRACK_Z, type Rail } from './rail'
 import { SEATS } from './bikebody'
-import { geometry, seatOf, type Vehicle } from './vehicle'
+import { Boats } from './boats'
+import { geometry, openTop, seatOf, type Vehicle } from './vehicle'
 
 export const WEAPONS = [
   { name: 'Fists', damage: 22, rate: 0.42, spread: 0, auto: false },
@@ -100,7 +101,7 @@ export class Player {
   leave() {
     const v = this.car
     if (!v) return
-    if (v.vel.length() > 3.5 || v.grounded < 2 || v.sunk || v.up.y < 0.7) return this.exit()
+    if (v.spec.boat || v.vel.length() > 3.5 || v.grounded < 2 || v.sunk || v.up.y < 0.7) return this.exit()
     this.release(v)
     const side = this.clearSide(v)
     const s = seatOf(v.spec)
@@ -232,7 +233,7 @@ export class Player {
   }
 
   hurt(n: number) {
-    if (this.game.busy) return
+    if (this.game.busy || this.game.cheats.safe) return
     this.hurtAt = 0
     const soak = Math.min(this.armor, n * 0.7)
     this.armor -= soak
@@ -250,13 +251,14 @@ export class Player {
     this.move = null
     this.human.sit = this.human.grab = 0
     this.human.seat = null
-    this.human.hidden = !v.spec.bike
-    if (v.spec.bike) v.carry(this.human, true)
+    this.swimming = false
+    this.human.hidden = !openTop(v.spec)
+    if (openTop(v.spec)) v.carry(this.human, true)
     this.lookIdle = 9
   }
 
   private release(v: Vehicle) {
-    if (v.spec.bike) v.carry(this.human, false)
+    if (openTop(v.spec)) v.carry(this.human, false)
     if (v.spec.bike) this.human.seat = seatOf(v.spec)
     v.driver = 'none'
     v.throttle = v.steer = 0
@@ -294,6 +296,12 @@ export class Player {
     this.human.seat = null
     this.human.sit = 0
     this.human.hidden = false
+    if (v.spec.boat) {
+      const dry = Boats.ashore(this.game.phys, v)
+      if (dry) return this.place(dry.x, dry.z, v.yaw, dry.y)
+      this.beside(v, this.clearSide(v))
+      return
+    }
     this.beside(v, this.clearSide(v))
     if (v.vel.length() > 9) {
       this.human.downFor = 1.1
@@ -368,7 +376,7 @@ export class Player {
       this.vel.copy(v.vel)
       this.aiming = false
       this.sync()
-      if (v.spec.bike) {
+      if (openTop(v.spec)) {
         h.vel.set(0, 0, 0)
         h.advance(dt)
       }
@@ -414,7 +422,7 @@ export class Player {
         this.vy = 7
         this.onGround = false
       }
-      this.vy -= 17 * dt
+      this.vy -= 17 * this.game.cheats.pull * dt
     }
     const fall = this.vy
     const c = this.carry
@@ -424,9 +432,9 @@ export class Player {
       h.downFor = 0.8
     }
     if (this.onGround) this.vy = Math.max(this.vy, -1)
-    if (Math.abs(this.pos.x) > 540 || Math.abs(this.pos.z) > 540) {
-      this.pos.x = clamp(this.pos.x, -540, 540)
-      this.pos.z = clamp(this.pos.z, -540, 540)
+    if (Math.abs(this.pos.x) > 640 || Math.abs(this.pos.z) > 640) {
+      this.pos.x = clamp(this.pos.x, -640, 640)
+      this.pos.z = clamp(this.pos.z, -640, 640)
       this.sync()
     }
 
@@ -635,7 +643,7 @@ export class Player {
     if (hit) this.camDist = Math.min(this.camDist, dist + 0.5)
     // Inside a low car the top of a seated head would show through the roof.
     const inside = this.move && !this.move.v.spec.bike && this.human.sit > 0.8
-    if (!v || v.spec.bike) this.human.hidden = !!this.riding || dist < 1 || !!inside
+    if (!v || openTop(v.spec)) this.human.hidden = !!this.riding || dist < 1 || !!inside
     cam.position.copy(at).addScaledVector(d, -dist)
     cam.position.y = Math.max(cam.position.y, WATER_Y + 0.5)
     const s = this.shake

@@ -58,6 +58,8 @@ export class Environment {
   wet = 0
   /** A job or photo mode can fix the weather; null leaves it to change by itself. */
   forced: number | null = null
+  /** The player is in a room, where neither the sun nor the rain comes in. */
+  indoors = false
   private falling = false
   private spell = 420
   private drops: THREE.LineSegments
@@ -145,6 +147,14 @@ export class Environment {
     scene.add(this.drops)
   }
 
+  /** Starts or stops the rain. Returns null while a job has hold of the weather. */
+  shower() {
+    if (this.forced !== null) return null
+    this.falling = !this.falling
+    this.spell = this.falling ? 120 : 480
+    return this.falling
+  }
+
   private weather(dt: number) {
     if ((this.spell -= dt) <= 0) {
       this.falling = !this.falling
@@ -198,5 +208,10 @@ export class Environment {
     this.sun.target.position.set(fx, 0, fz)
     this.sun.position.copy(uSunDir.value).multiplyScalar(200).add(this.sun.target.position)
     this.sky.position.copy(camera.position)
+    if (!this.indoors) return
+    this.sun.intensity = 0
+    this.hemi.color.set('#fff0dc')
+    this.hemi.intensity = 0.9
+    this.drops.visible = false
   }
 }

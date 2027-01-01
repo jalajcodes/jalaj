@@ -1,7 +1,11 @@
 import * as THREE from 'three/webgpu'
 import { AudioEngine, STATIONS } from './audio'
+import { Boats } from './boats'
+import { Cheats } from './cheats'
+import { Courses } from './courses'
+import { Rooms } from './rooms'
 import { City, PLACES } from './city'
-import { HALF, LAYER, Physics, STEP, dist2, groundY, pick, rand, wrapAngle } from './core'
+import { HALF, LAYER, Physics, STEP, WATER_Y, dist2, groundY, pick, rand, wrapAngle } from './core'
 import { Effects } from './effects'
 import { Environment } from './environment'
 import { Ghost, type Rival } from './ghost'
@@ -16,7 +20,7 @@ import { Player, WEAPONS } from './player'
 import { Police } from './police'
 import { Rail, STOPS, TRACK_Z } from './rail'
 import { Traffic } from './traffic'
-import { SPECS, TRAFFIC_MIX, Vehicle, headMat, type Spec, type Tune } from './vehicle'
+import { SPECS, TRAFFIC_MIX, Vehicle, headMat, openTop, type Spec, type Tune } from './vehicle'
 
 const SAVE = 'tokyo-bay-nights'
 interface Pickup {
@@ -32,6 +36,8 @@ interface Pickup {
 export interface Lap {
   time: number
   car: string
+  /** Missing from laps saved when the Bay Loop was the only track. */
+  track?: string
   /** 0 for a shadow race. */
   place: number
   /** The recorded path, for shadow races. */
@@ -44,11 +50,34 @@ interface Save {
   found: number[]
   ammo: number[]
   jump: number
+  /** From before there was more than one car to own. */
   tune?: Tune
   paint?: string
+  owned?: Record<string, Owned>
+  current?: string
+  voyage?: number
   drift?: number
   race?: number
+  wins?: Record<string, number>
 }
+interface Owned {
+  tune: Tune
+  paint: string
+}
+const stock = (paint: string): Owned => ({ tune: { engine: 0, tyres: 0, handling: 0 }, paint })
+/** What Kuroda sells, cheapest first. */
+export const SHOWROOM = [
+  { id: 'coupe', cost: 0 },
+  { id: 'scooter', cost: 300 },
+  { id: 'kei', cost: 600 },
+  { id: 'sedan', cost: 1200 },
+  { id: 'naked', cost: 2400 },
+  { id: 'roadster', cost: 3800 },
+  { id: 'muscle', cost: 5500 },
+  { id: 'sport', cost: 7500 },
+  { id: 'superbike', cost: 9000 },
+  { id: 'hyper', cost: 18000 },
+]
 export const PAINTS = ['#d9502e', '#1f5f8b', '#2f6b57', '#e0a526', '#f0efe9', '#6d3a5c', '#262a2d', '#4fb3b8']
 export const UPGRADES: { id: keyof Tune; name: string; does: string; cost: number[] }[] = [
   { id: 'engine', name: 'Engine', does: 'Faster off the line, higher top speed', cost: [500, 1100, 2200] },
@@ -84,20 +113,26 @@ export class Game {
   highway!: Highway
   ghost!: Ghost
   rail!: Rail
+  boats!: Boats
+  courses!: Courses
+  rooms!: Rooms
+  cheats = new Cheats(this)
   humans: Human[] = []
   vehicles: Vehicle[] = []
   strays: Fighter[] = []
   found: number[] = []
   bestJump = 0
   bestDrift = 0
-  /** Number of Bay Loop races won, which sets how good the next rivals are. */
-  raceWins = 0
-  /** The five fastest laps of the Bay Loop, quickest first. */
+  /** Races won on each track, which sets how good the next rivals are. */
+  wins: Record<string, number> = {}
+  /** The five fastest laps of each track, quickest first. */
   laps: Lap[] = []
-  /** The player's own coupe, the one the garage can tune. */
+  /** Fastest run round the island by boat, in seconds. */
+  voyage = 0
+  /** The player's own car on the street, one of those they own. */
   mine: Vehicle | null = null
-  tune: Tune = { engine: 0, tyres: 0, handling: 0 }
-  paint = '#d9502e'
+  owned: Record<string, Owned> = { coupe: stock('#d9502e') }
+  current = 'coupe'
   drift = { score: 0, idle: 0, banked: 0, live: false }
   /** Keeps the player's car on the start line during a countdown. */
   held = false
@@ -139,6 +174,9 @@ export class Game {
     this.highway = new Highway(this.scene, this.phys, this.city.asphalt)
     this.rail = new Rail(this.scene, this.phys)
     this.ghost = new Ghost(this.scene)
+    this.courses = new Courses(this.scene, this.phys, this.highway.loop, this.highway.start)
+    this.rooms = new Rooms(this, this.scene, this.phys)
+    this.boats = new Boats(this, this.scene, this.phys)
     this.phys.world.step()
     await progress(0.65, 'Opening the shops')
     this.fx = new Effects(this.scene)
@@ -153,6 +191,7 @@ export class Game {
     this.daruma()
     this.deliver(-192, 214, Math.PI * 0.5)
     this.addVehicle(SPECS.naked, -188, 0.2, 210.5, Math.PI * 0.5, '#1f5f8b').pinned = true
+    this.boats.moor()
     // Made now so that their shaders are ready before the first door opens in play.
     for (const side of [-1, 1]) this.mine!.openDoor(side, 0)
     this.traffic.seed()
@@ -171,10 +210,13 @@ export class Game {
       this.found = s.found ?? []
       this.bestJump = s.jump ?? 0
       this.bestDrift = s.drift ?? 0
-      this.raceWins = s.race ?? 0
+      this.wins = { loop: s.race ?? 0, ...s.wins }
       this.laps = s.laps ?? []
-      this.paint = s.paint ?? this.paint
-      Object.assign(this.tune, s.tune)
+      this.voyage = s.voyage ?? 0
+      if (s.paint) this.owned.coupe.paint = s.paint
+      Object.assign(this.owned.coupe.tune, s.tune)
+      for (const { id } of SHOWROOM) if (s.owned?.[id]) this.owned[id] = s.owned[id]
+      if (s.current && this.owned[s.current]) this.current = s.current
     } catch {}
   }
   save() {
@@ -185,20 +227,32 @@ export class Game {
       found: this.found,
       ammo: [0, p.ammo[1], p.ammo[2]],
       jump: this.bestJump,
-      tune: this.tune,
-      paint: this.paint,
+      owned: this.owned,
+      current: this.current,
+      voyage: this.voyage,
       drift: this.bestDrift,
-      race: this.raceWins,
+      wins: this.wins,
       laps: this.laps,
     }
     try {
       localStorage.setItem(SAVE, JSON.stringify(s))
     } catch {}
   }
+  lapsOn(track: string) {
+    return this.laps.filter((l) => (l.track ?? 'loop') === track)
+  }
+  best(track = 'loop'): Lap | undefined {
+    return this.lapsOn(track)[0]
+  }
   addLap(lap: Lap, rival?: Rival) {
-    this.laps = [...this.laps, lap].sort((a, b) => a.time - b.time).slice(0, 5)
+    const { track = 'loop' } = lap
+    const kept = [...this.lapsOn(track), lap].sort((a, b) => a.time - b.time).slice(0, 5)
+    this.laps = [...this.laps.filter((l) => (l.track ?? 'loop') !== track), ...kept]
     this.save()
     this.onLap(lap, rival)
+  }
+  bigHeads() {
+    return (this.people.bigHeads = !this.people.bigHeads)
   }
   static wipe() {
     try {
@@ -221,17 +275,51 @@ export class Game {
     v.dispose()
   }
 
+  /** Puts a boat on the water. */
+  launch(spec: Spec, x: number, z: number, yaw: number) {
+    return this.addVehicle(spec, x, WATER_Y - 0.3 - groundY(x, z), z, yaw)
+  }
+
+  get tune() {
+    return this.owned[this.current].tune
+  }
+  get paint() {
+    return this.owned[this.current].paint
+  }
+  buy(id: string) {
+    const offer = SHOWROOM.find((c) => c.id === id)
+    if (!offer || this.owned[id] || this.player.money < offer.cost) return false
+    this.earn(-offer.cost, SPECS[id].name)
+    this.owned[id] = stock(SPECS[id].paints[0])
+    this.audio.chime()
+    this.choose(id)
+    return true
+  }
+  /** Swaps the car on the street for another one the player owns, with them still at the wheel. */
+  choose(id: string) {
+    const was = this.mine
+    if (!this.owned[id] || id === this.current) return
+    this.current = id
+    const p = this.player
+    const driving = !!was && p.car === was
+    if (driving) p.exit()
+    const at = was ? { x: was.pos.x, z: was.pos.z, yaw: was.yaw } : { ...PLACES.tune, yaw: 0 }
+    const v = this.deliver(at.x, at.z, at.yaw)
+    if (driving) p.enter(v)
+    this.save()
+  }
+
   /** Brings the player's own car to a spot, repaired, building a new one if the old one is scrap. */
   deliver(x: number, z: number, yaw: number) {
     let v = this.mine
-    if (v && (v.wrecked || v.sunk || !this.vehicles.includes(v))) {
+    if (v && (v.spec.id !== this.current || v.wrecked || v.sunk || !this.vehicles.includes(v))) {
       if (this.vehicles.includes(v)) this.removeVehicle(v)
       v = null
     }
     for (const o of [...this.vehicles])
       if (o !== v && o !== this.player.car && !o.pinned && dist2(o.pos.x, o.pos.z, x, z) < 5.5) this.removeVehicle(o)
     if (v) v.place(x, groundY(x, z) + 0.1, z, yaw)
-    else v = this.addVehicle(SPECS.coupe, x, 0.1, z, yaw, this.paint)
+    else v = this.addVehicle(SPECS[this.current], x, 0.1, z, yaw, this.paint)
     v.pinned = true
     v.health = 100
     v.tune = this.tune
@@ -250,7 +338,7 @@ export class Game {
     return true
   }
   respray(c: string) {
-    this.paint = c
+    this.owned[this.current].paint = c
     this.mine?.repaint(c)
     this.save()
   }
@@ -391,6 +479,10 @@ export class Game {
     }
     if (!best) return
     const v = best
+    if (v.spec.boat) {
+      this.claim(v, 1)
+      return p.enter(v)
+    }
     if (v.driver === 'ai') {
       if (v.siren || v.spec.id === 'police') return
       v.taken = true
@@ -462,6 +554,7 @@ export class Game {
       p.halt()
       if (p.car) p.exit()
       p.alight()
+      this.rooms.clear()
       this.police.clear()
       this.strays.forEach((s) => s.remove())
       this.strays = []
@@ -474,7 +567,10 @@ export class Game {
       if (why === 'booked') p.ammo = [Infinity, 12, 0]
       this.busy = false
       this.save()
-      setTimeout(() => this.hud.toast('Kuroda dropped off your Tsubame', 'It is parked right outside.', 5), 700)
+      setTimeout(
+        () => this.hud.toast(`Kuroda dropped off your ${SPECS[this.current].name}`, 'It is parked right outside.', 5),
+        700,
+      )
     }, 2600)
   }
 
@@ -482,6 +578,8 @@ export class Game {
     const p = this.player
     const at = (k: keyof typeof PLACES, r = 7) => dist2(p.pos.x, p.pos.z, PLACES[k].x, PLACES[k].z) < r
     const e = this.input.tapped('KeyE')
+    this.farePrompt = this.rooms.offer(e)
+    if (this.farePrompt || this.rooms.inside) return
     const buy = (cost: number, go: () => void, what: string) => {
       if (!e) return
       if (p.money < cost) return this.hud.toast('Not enough cash', `You need ¥${cost}.`)
@@ -506,12 +604,12 @@ export class Game {
     } else if (at('tune', 6)) {
       if (this.missions.active) this.farePrompt = 'Finish the job before you tune the car'
       else if (this.mine && p.car === this.mine) {
-        this.farePrompt = '<b>E</b> Tune your Tsubame'
+        this.farePrompt = '<b>E</b> Tune or change your car'
         if (e) this.onGarage()
       } else if (!p.car && (!this.mine || dist2(this.mine.pos.x, this.mine.pos.z, p.pos.x, p.pos.z) > 14)) {
-        this.farePrompt = '<b>E</b> Have your Tsubame brought here'
+        this.farePrompt = `<b>E</b> Have your ${SPECS[this.current].name} brought here`
         if (e) this.deliver(PLACES.tune.x + 6, PLACES.tune.z + 2, 0)
-      } else this.farePrompt = 'Drive your Tsubame onto the bay to tune it'
+      } else this.farePrompt = `Drive your ${SPECS[this.current].name} onto the bay to tune it`
     } else if (at('spray') && p.car) {
       this.farePrompt = '<b>E</b> Respray and repair, lose the police · ¥200'
       buy(
@@ -564,6 +662,7 @@ export class Game {
 
   private carEffects(v: Vehicle) {
     const mine = v === this.player.car
+    const { safe } = this.cheats
     if (v.impact) {
       const hard = v.impact
       this.audio.crash(v.pos, hard)
@@ -585,9 +684,21 @@ export class Game {
         if (near && hard > 5 && v.lastVel.length() > near.lastVel.length()) this.police.crime(near.siren ? 0.4 : 0.14)
       }
     }
+    if (mine && safe && !v.wrecked) v.health = 100
     if (v.spec.bike && v.impact > 8) this.unseat(v, v.impact)
     const v2 = v.vel.x ** 2 + v.vel.z ** 2
-    const s = v2 > 0.25 ? this.city.smash(v) : null
+    if (v.spec.boat && v.grounded && v.speed > 4)
+      for (const side of [-1, 1])
+        if (Math.random() < v.speed / 45)
+          this.fx.smoke(
+            v.pos.x - v.fwd.x * v.spec.L * 0.46 + v.left.x * side * v.spec.W * 0.4,
+            WATER_Y + 0.15,
+            v.pos.z - v.fwd.z * v.spec.L * 0.46 + v.left.z * side * v.spec.W * 0.4,
+            '#dcecef',
+            0.14 + v.speed * 0.004,
+            0.9,
+          )
+    const s = v2 > 0.25 && !v.spec.boat ? this.city.smash(v) : null
     if (s) {
       const heavy = s.kind === 'lamp' || s.kind === 'vending'
       this.audio.crash(v.pos, s.kind === 'lamp' ? 9 : 4)
@@ -682,7 +793,7 @@ export class Game {
   private jumps() {
     const v = this.player.car
     const a = this.air
-    if (v && v.grounded === 0 && !v.sunk) {
+    if (v && !v.spec.boat && v.grounded === 0 && !v.sunk) {
       if (a.t === 0) {
         a.x = v.pos.x
         a.z = v.pos.z
@@ -692,7 +803,7 @@ export class Game {
     } else if (a.t > 0) {
       if (v && a.t > 0.85 && a.d > 14 && v.grounded > 0) {
         const m = Math.round(a.d)
-        const record = m > this.bestJump
+        const record = m > this.bestJump && !this.cheats.unfair
         if (record) this.bestJump = m
         this.earn(m * 3, `${m} m jump${record ? ', new best' : ''}`)
       }
@@ -703,7 +814,7 @@ export class Game {
   private drifting() {
     const v = this.player.car
     const d = this.drift
-    if (!v || v.wrecked || v.sunk) {
+    if (!v || v.spec.boat || v.wrecked || v.sunk) {
       d.score = d.idle = 0
       d.live = false
       return
@@ -724,7 +835,7 @@ export class Game {
       d.score = d.idle = 0
       if (points < 60) return
       d.banked += points
-      const record = points > this.bestDrift
+      const record = points > this.bestDrift && !this.cheats.unfair
       if (record) this.bestDrift = points
       this.earn(Math.round(points / 12), `${points} point drift${record ? ', new best' : ''}`)
     }
@@ -783,6 +894,8 @@ export class Game {
       this.jumps()
       this.drifting()
       this.highway.step(this)
+      this.boats.step()
+      this.rooms.step()
     }
     this.rail.step(this)
     this.traffic.step()
@@ -794,7 +907,10 @@ export class Game {
       return false
     })
     this.riders()
-    for (const v of this.vehicles) v.step()
+    for (const v of this.vehicles) {
+      v.turbo = this.cheats.turbo && v === p.car
+      v.step()
+    }
     for (const v of [...this.vehicles]) this.carEffects(v)
     this.parking()
     this.phys.world.step()
@@ -805,11 +921,16 @@ export class Game {
     const p = this.player
     this.input.drive(!!p.car && !this.demo)
     const f = this.input.read(dt)
+    const room = this.rooms.inside
+    if (room) {
+      f.fire = f.aim = false
+      p.weapon = 0
+    }
     this.farePrompt = ''
     if (!this.demo) {
       p.look(f, dt)
       if (!this.busy) {
-        if (this.input.tapped('KeyF')) this.use()
+        if (this.input.tapped('KeyF') && !room) this.use()
         if (this.input.tapped('KeyR') && p.car) this.hud.toast(this.audio.cycle(), '', 1.8)
         if (this.input.tapped('KeyH') && p.car) this.audio.horn(p.pos, p.car.spec.mass)
         for (let i = 0; i < 3; i++) if (this.input.tapped(`Digit${i + 1}`)) p.weapon = i
@@ -828,7 +949,8 @@ export class Game {
               Math.abs(v.pos.y - p.pos.y) < 2.5 &&
               dist2(v.pos.x, v.pos.z, p.pos.x, p.pos.z) < 3.4,
           )
-          if (near && !p.riding) this.farePrompt = `<b>F</b> ${near.spec.bike ? 'Ride' : 'Drive'} the ${near.spec.name}`
+          if (near && !p.riding)
+            this.farePrompt = `<b>F</b> ${near.spec.bike ? 'Ride' : near.spec.boat ? 'Board' : 'Drive'} the ${near.spec.name}`
         }
       }
     }
@@ -847,7 +969,7 @@ export class Game {
     }
     this.rail.render(alpha, this.time, dt)
     Vehicle.wet = this.env.wet
-    this.traffic.target = p.pos.y > 5 ? 14 : 28
+    this.traffic.target = this.missions.course?.street ? 0 : p.pos.y > 5 ? 14 : 28
     if (this.demo) {
       const a = this.time * 0.03 + 2.2
       this.camera.position.set(Math.cos(a) * 178, 104 + Math.sin(a * 1.7) * 10, Math.sin(a) * 178)
@@ -860,9 +982,9 @@ export class Game {
     this.city.update(dt)
     this.fx.update(dt)
     this.env.update(dt, this.demo ? new THREE.Vector3() : p.pos, this.camera)
-    if (p.car?.spec.bike) p.car.settle(p.human)
+    if (p.car && openTop(p.car.spec)) p.car.settle(p.human)
     const riders = this.vehicles.flatMap((v) => v.rider ?? [])
-    this.people.draw([...this.humans, ...riders], this.camera.position, alpha)
+    this.people.draw([...this.humans, ...riders, ...this.rooms.people], this.camera.position, alpha)
 
     const car = p.car
     const n = this.env.night
@@ -870,6 +992,13 @@ export class Game {
     this.lamp.intensity = car && !car.wrecked ? n * 340 : 0
     this.street.intensity = this.demo ? 0 : n * 30
     this.street.position.set(p.pos.x + 1.5, p.pos.y + 7.5, p.pos.z + 1.5)
+    this.street.color.set('#ffd9a8')
+    const bulb = this.rooms.light
+    if (bulb) {
+      this.street.position.set(bulb.x, bulb.y, bulb.z)
+      this.street.color.set(bulb.color)
+      this.street.intensity = bulb.strength
+    }
     if (car) {
       this.lamp.position.copy(car.group.position).addScaledVector(car.fwd, 1.9).y += 0.75
       this.lamp.target.position.copy(car.group.position).addScaledVector(car.fwd, 16)
@@ -890,10 +1019,30 @@ export class Game {
             slip: car.slip,
           }
         : null,
-      this.demo ? 0 : siren,
-      Math.min(1, Math.max(0, 1 + edge / 120)),
-      this.env.rain,
+      this.demo ? 0 : siren * (room ? 0.3 : 1),
+      room ? 0 : Math.min(1, Math.max(0, 1 + edge / 120)),
+      this.env.rain * (room ? 0.25 : 1),
     )
+    const [hx, hz] = [Math.sin(p.camYaw), Math.cos(p.camYaw)]
+    const heard = this.demo
+      ? []
+      : this.vehicles
+          .filter((v) => v !== car && v.driver === 'ai' && !v.wrecked && !v.sunk)
+          .map((v) => {
+            const [x, y, z] = [v.pos.x - p.pos.x, v.pos.y - p.pos.y, v.pos.z - p.pos.z]
+            const far = Math.hypot(x, y * 1.5, z) || 1
+            return {
+              key: v,
+              id: v.spec.id,
+              far,
+              side: (z * hx - x * hz) / far,
+              closing: ((p.vel.x - v.vel.x) * x + (p.vel.z - v.vel.z) * z) / far,
+              speed: v.speed,
+              throttle: v.throttle,
+              top: v.spec.top,
+            }
+          })
+    this.audio.traffic(heard, car ? 0.6 : 0.9)
     if (!this.demo) {
       const prompt = this.missions.prompt || this.farePrompt
       const key = prompt.match(/^<b>(\w)<\/b> /)

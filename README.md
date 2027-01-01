@@ -11,9 +11,9 @@ Built with [Astro](https://astro.build), [Tailwind CSS](https://tailwindcss.com)
 
 [![A red sports car on a wet Tokyo street at night, with the title Tokyo Bay Nights](public/tokyo-bay-nights.jpg)](https://jalaj.fyi/tokyo-bay-nights/)
 
-An open-world game of cars and motorbikes, set in an invented Tokyo bayside city. **[Play it in your browser](https://jalaj.fyi/tokyo-bay-nights/)**; there is nothing to install.
+An open-world game of cars, motorbikes and boats, set in an invented Tokyo bayside city. **[Play it in your browser](https://jalaj.fyi/tokyo-bay-nights/)**; there is nothing to install.
 
-- **To do:** twelve story jobs, taxi fares, street races on the expressway, drifting, train rides, a tuning garage, photo mode and 30 hidden daruma.
+- **To do:** twelve story jobs, taxi fares, races on three tracks, boats, drifting, train rides, ten cars and bikes to buy and tune, a ramen shop, an arcade machine to play, photo mode and 30 hidden daruma.
 - **Controls:** WASD to move and drive, F to get in or out, Space to jump or brake, E for jobs and shops, Esc to pause and see the rest. Gamepads work too, and phones get a stick, pedals and buttons, and you drag the view to look around.
 - **How it is made:** Three.js with its WebGPU renderer (WebGL 2 where WebGPU is missing) and Rapier physics in WebAssembly. The city, cars, people, music and sound are all generated in code, with no model or audio files.
 - **Where it lives:** the code is in `src/games/tokyo-bay-nights/` and the page is `src/pages/tokyo-bay-nights.astro`. In `npm run dev`, `window.game` is there for debugging.
@@ -31,7 +31,7 @@ The story behind it is in [this post](https://jalaj.fyi/blog/an-open-world-drivi
   - a cursor-reactive skills field and a soft glow that trails the pointer
   - a circular theme-switch transition (View Transitions API) and native page transitions
   - **Shoot the page:** the footer button (on every page) or typing the word `shoot` starts an Asteroids-style game where your bullets destroy the page's own words and letters. Fly off the top or bottom edge and the page scrolls. Arrow keys or WASD to fly, Space to fire, M to mute, Esc to exit, with on-screen buttons on touch screens. Sound is synthesised with the Web Audio API (no audio files) and the mute choice is remembered. The code is `src/scripts/asteroids.ts`, loaded only when you start it, and exiting reloads the page to put everything back.
-- **Leaderboard:** after a game of Shoot the page, a score above 50 can be posted under a name. The top scores show under the "Game over" panel and on `/leaderboard`. Bay Loop lap times from Tokyo Bay Nights have their own tab there. Both live in a Cloudflare D1 database behind a small Worker (`worker/index.ts`) that only answers `/api/*`; every other request is a plain static file.
+- **Leaderboard:** after a game of Shoot the page, a score above 50 can be posted under a name. The top scores show under the "Game over" panel and on `/leaderboard`. Lap times for the three tracks in Tokyo Bay Nights have their own tab there. Both live in a Cloudflare D1 database behind a small Worker (`worker/index.ts`) that only answers `/api/*`; every other request is a plain static file.
 - **Theme:** dark by default, with a light mode. A saved choice wins. There is no flash on load.
 - **Accessibility and motion:** all animation respects `prefers-reduced-motion`, and the pointer effects are skipped on touch screens.
 - **Links:** external links open in a new tab.
@@ -107,7 +107,7 @@ wrangler.jsonc  Worker config and the jalaj.fyi custom domains
 
 The Worker in `worker/index.ts` handles `GET /api/scores` (top 20), `POST /api/scores/start` (a game begins and gets an id) and `POST /api/scores` (post a score). It creates its own tables on the first request.
 
-`worker/laps.ts` does the same for Tokyo Bay Nights lap times: `GET /api/laps` (each name's fastest lap, top 20), `POST /api/laps/start` (a race begins) `POST /api/laps` (post a lap with a recording of its path) and `GET /api/laps/:id/ghost` (the recording, for shadow races). The recording format is in `src/games/tokyo-bay-nights/tape.ts`, which the game and the Worker share. What both share is in `worker/shared.ts`.
+`worker/laps.ts` does the same for Tokyo Bay Nights lap times: `GET /api/laps?track=neon` (each name's fastest lap on a track, top 20), `POST /api/laps/start` (a race begins) `POST /api/laps` (post a lap with a recording of its path) and `GET /api/laps/:id/ghost` (the recording, for shadow races). The tracks are in `src/games/tokyo-bay-nights/tracks.ts` and the recording format is in `src/games/tokyo-bay-nights/tape.ts`, and the game and the Worker share both. What both Worker files share is in `worker/shared.ts`.
 
 - **What is stored:** the chosen name, the score or lap time, car and recorded path, the date, and a one-way hash of the IP address that is used only for rate limiting. Nothing else.
 - **Checks:** a score must be above 50, a name is 2 to 16 letters, numbers or spaces without profanity, each game id can be used once, the score has to fit the time played, and each address is limited to 3 posts an hour. A lap must be 38 seconds or more, cannot be longer than the time since its race began, needs a recording that covers the loop from line to line at a possible speed (up to three minutes; slower laps go without one), and is limited to 20 posts an hour. Scores come from the visitor's browser, so these checks raise the bar but cannot make the board tamper-proof.

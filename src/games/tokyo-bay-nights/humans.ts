@@ -251,6 +251,7 @@ const FORE = 0.245
 
 const e = new THREE.Euler()
 const one = new THREE.Vector3(1, 1, 1)
+const huge = new THREE.Vector3(2.4, 2.4, 2.4)
 const v = new THREE.Vector3()
 const base = new THREE.Matrix4()
 const local = new THREE.Matrix4()
@@ -557,6 +558,7 @@ export class HumanRenderer {
   private near: THREE.Mesh<THREE.InstancedBufferGeometry>
   private far: THREE.Mesh<THREE.InstancedBufferGeometry>
   private alpha = 1
+  bigHeads = false
   private paint = new WeakMap<Look, Float32Array>()
 
   constructor(scene: THREE.Scene) {
@@ -664,7 +666,7 @@ export class HumanRenderer {
     for (let i = 0; i < BONES; i++) {
       v.copy(OFFSET[i])
       if (i === 0) v.set(px, py, pz)
-      local.compose(v, Q[i], one)
+      local.compose(v, Q[i], this.bigHeads && i === BONE.head ? huge : one)
       W[i].multiplyMatrices(PARENT[i] < 0 ? base : W[PARENT[i]], local)
       const m = W[i].elements
       const [x, y, z] = JOINT[i]

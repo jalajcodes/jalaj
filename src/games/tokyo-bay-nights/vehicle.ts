@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu'
 import { attribute, select } from 'three/tsl'
 import { LAYER, Physics, RAPIER, STEP, WATER_Y, clamp, damp, groups, lerp } from './core'
 import { SEATS, bikeBody, type BikeKind } from './bikebody'
+import { HELMS, boatBody, type BoatKind } from './boatbody'
 import { carBody, type CarGeo } from './carbody'
 import { Human, type Seat } from './humans'
 
@@ -27,7 +28,10 @@ export interface Spec {
   wing?: number
   stripe?: string
   bike?: BikeKind
+  boat?: BoatKind
 }
+/** Whether the driver sits out in the open, where everyone can see them. */
+export const openTop = (s: Spec) => !!(s.bike || s.boat)
 
 export const SPECS: Record<string, Spec> = {
   kei: {
@@ -374,6 +378,60 @@ Object.assign(SPECS, {
     paints: ['#b32418', '#1f5f8b', '#e9ebe8', '#2f6b57'],
   }),
 })
+const boat = (
+  id: BoatKind,
+  name: string,
+  deck: number,
+  rest: Omit<Spec, 'id' | 'name' | 'boat' | 'base' | 'r' | 'grip' | 'body' | 'cabin' | 'taper'>,
+): Spec => ({
+  id,
+  name,
+  boat: id,
+  base: rest.L * 0.7,
+  r: 0.3,
+  grip: 1,
+  taper: 0,
+  body: [
+    [-rest.L / 2, deck],
+    [rest.L / 2, deck],
+  ],
+  cabin: [
+    [-rest.L * 0.35, deck],
+    [-rest.L * 0.34, deck + 0.3],
+    [rest.L * 0.05, deck + 0.3],
+    [rest.L * 0.06, deck],
+  ],
+  ...rest,
+})
+Object.assign(SPECS, {
+  runabout: boat('runabout', 'Umineko 24', 1, {
+    L: 6.4,
+    W: 2.3,
+    mass: 1200,
+    top: 31,
+    acc: 9,
+    value: 900,
+    paints: ['#b32418', '#1f5f8b', '#e9ebe8', '#2f6b57'],
+  }),
+  jetski: boat('jetski', 'Tobiuo', 0.72, {
+    L: 3,
+    W: 1.1,
+    mass: 380,
+    top: 28,
+    acc: 12,
+    value: 350,
+    paints: ['#e0a526', '#d9502e', '#4fb3b8'],
+  }),
+  trawler: boat('trawler', 'Kujira Maru', 1.6, {
+    L: 9.2,
+    W: 3.2,
+    mass: 4200,
+    top: 14,
+    acc: 4,
+    value: 1200,
+    paints: ['#e9ebe8', '#2a5f86'],
+  }),
+})
 /** Bikes too slow for the expressway stay on the streets. */
 export const fast = (id: string) => SPECS[id].top > 25
 
@@ -386,7 +444,7 @@ export const TRAFFIC_MIX = [
 const cache = new Map<string, CarGeo>()
 export function geometry(s: Spec) {
   let g = cache.get(s.id)
-  if (!g) cache.set(s.id, (g = s.bike ? bikeBody(s, s.bike) : carBody(s)))
+  if (!g) cache.set(s.id, (g = s.bike ? bikeBody(s, s.bike) : s.boat ? boatBody(s, s.boat) : carBody(s)))
   return g
 }
 
@@ -399,6 +457,7 @@ export const wheelSpots = (s: Spec) =>
 /** The driver's seat of a car, on whichever side they get in, or the saddle of a bike. */
 export function seatOf(s: Spec): Seat {
   if (s.bike) return SEATS[s.bike]
+  if (s.boat) return HELMS[s.boat]
   const roof = Math.max(...s.cabin.map((c) => c[1]))
   const hip = Math.max(0.24, roof - 1.04)
   return { hip: [hip, 0], hands: [0.17, hip + 0.38, 0.44], feet: [0.12, 0.2, 0.62], lean: -0.22 }
@@ -429,6 +488,7 @@ export class Vehicle {
   /** Road wetness from 0 to 1, shared by every car. */
   static wet = 0
   tune: Tune = { engine: 0, tyres: 0, handling: 0 }
+  turbo = false
   body: RAPIER.RigidBody
   group = new THREE.Group()
   /** Holds everything that is drawn. On a bike it leans over while the physics body stays upright. */
@@ -565,7 +625,7 @@ export class Vehicle {
       this.lean = this.leanWas = 0.16
     }
     this.group.add(this.frame)
-    for (const front of [true, false])
+    for (const front of s.boat ? [] : [true, false])
       for (const side of [-1, 1])
         this.wheels.push({
           // A bike stands on four points like a car, which keeps it steady, but only two are drawn.
@@ -653,6 +713,7 @@ export class Vehicle {
     const throttle = dead ? 0 : this.throttle
     const v = Math.abs(this.speed)
     const mod = this.tune
+    if (s.boat) return this.sail(throttle)
     const maxSteer = (0.62 / (1 + v * (0.055 - mod.handling * 0.006))) * (s.bike ? 0.62 : 1)
     if (s.bike) this.balance(dt)
     this.steerNow = damp(this.steerNow, clamp(this.steer, -1, 1) * maxSteer, 9 + mod.handling * 1.5, dt)
@@ -715,8 +776,16 @@ export class Vehicle {
       else if (throttle !== 0 && Math.sign(throttle) !== Math.sign(vf) && Math.abs(vf) > 1)
         drive = Math.sign(throttle) * Math.abs(throttle) * m * 0.25 * (17 + mod.handling * 2) * dt
       else {
-        const top = throttle < 0 ? 11 : s.top * (1 + mod.engine * 0.06)
-        drive = throttle * m * 0.25 * s.acc * (1 + mod.engine * 0.13) * dt * Math.max(0, 1 - (v / top) ** 2.2)
+        const top = throttle < 0 ? 11 : s.top * (1 + mod.engine * 0.06) * (this.turbo ? 1.4 : 1)
+        drive =
+          throttle *
+          m *
+          0.25 *
+          s.acc *
+          (1 + mod.engine * 0.13) *
+          (this.turbo ? 1.8 : 1) *
+          dt *
+          Math.max(0, 1 - (v / top) ** 2.2)
         drive -= vf * m * 0.25 * (throttle ? 0.0012 : 0.007)
       }
       if (lock) {
@@ -758,6 +827,72 @@ export class Vehicle {
     } else this.still = 0
   }
 
+  /** Floats on four corners of the hull, pushed along from the stern. */
+  private sail(throttle: number) {
+    const dt = STEP
+    const s = this.spec
+    const m = s.mass
+    const g = -this.phys.world.gravity.y
+    const draft = s.L * 0.04 + 0.24
+    const wave = (x: number, z: number) =>
+      Math.sin(x * 0.22 + z * 0.13 + this.age * 1.1) * 0.07 + Math.sin(z * 0.42 - x * 0.31 + this.age * 1.6) * 0.05
+    let wet = 0
+    for (const sx of [-1, 1])
+      for (const sz of [-1, 1]) {
+        const o = tmp.set(sx * s.W * 0.38, 0, sz * s.L * 0.38).applyQuaternion(this.quat)
+        const rise = this.vel.y + this.ang.z * o.x - this.ang.x * o.z
+        o.add(this.pos)
+        const deep = WATER_Y + wave(o.x, o.z) - o.y
+        if (deep <= 0) continue
+        wet++
+        const lift = (this.wrecked ? 0.6 : 1) * clamp(deep / draft, 0, 2.5) * g - rise * 5
+        this.body.applyImpulseAtPoint({ x: 0, y: (m / 4) * lift * dt, z: 0 }, { x: o.x, y: o.y, z: o.z }, true)
+      }
+    this.grounded = wet ? 4 : 0
+    this.slip = 0
+    if (!wet) {
+      // High and dry on a beach: it can be shoved along slowly, so a boat is never stuck for good.
+      if (throttle && this.pos.y < 0.6 && this.vel.lengthSq() < 9)
+        this.body.setLinvel({ x: this.fwd.x * throttle * 2.5, y: this.vel.y, z: this.fwd.z * throttle * 2.5 }, true)
+      return
+    }
+    const hold = wet / 4
+    const ahead = this.vel.dot(this.fwd)
+    const across = this.vel.dot(this.left)
+    const moored = this.driver === 'none'
+    const top = (throttle < 0 ? 6 : s.top) * (this.turbo ? 1.4 : 1)
+    const push = throttle * s.acc * (this.turbo ? 1.8 : 1) * Math.max(0, 1 - (ahead / top) ** 2)
+    const along = push - ahead * (moored ? 1.5 : throttle ? 0.03 : 0.35)
+    const sideways = -across * (moored ? 1.5 : this.handbrake ? 0.7 : 2)
+    const k = m * dt * hold
+    const out = (v: number) => (Math.abs(v) > 620 ? -Math.sign(v) * (Math.abs(v) - 620) * 0.6 : 0)
+    this.body.applyImpulse(
+      {
+        x: (this.fwd.x * along + this.left.x * sideways + out(this.pos.x)) * k,
+        y: 0,
+        z: (this.fwd.z * along + this.left.z * sideways + out(this.pos.z)) * k,
+      },
+      true,
+    )
+    const pace = clamp(ahead / 8, -0.5, 1)
+    const turn = this.steer * (s.L > 8 ? 0.55 : 1.1) * (this.handbrake ? 1.4 : 1) * (pace + 0.3 * Math.abs(throttle))
+    const roll = Math.asin(clamp(this.left.y, -1, 1))
+    const pitch = Math.asin(clamp(this.fwd.y, -1, 1))
+    const lean = -this.steer * clamp(ahead / s.top, 0, 1) * 0.3
+    const bow = clamp(push * 0.006 + (ahead / s.top) * 0.05, -0.05, 0.12)
+    const a = this.ang
+    const r = ((lean - roll) * 6 - a.dot(this.fwd)) * 0.14 * hold
+    const p = ((pitch - bow) * 5 - a.dot(this.left)) * 0.1 * hold
+    this.body.setAngvel(
+      {
+        x: a.x + this.fwd.x * r + this.left.x * p,
+        y: a.y + (turn - a.y) * 4 * dt * hold,
+        z: a.z + this.fwd.z * r + this.left.z * p,
+      },
+      true,
+    )
+  }
+
   private balance(dt: number) {
     const ridden = this.driver !== 'none'
     if (ridden) {
@@ -780,7 +915,7 @@ export class Vehicle {
     h.seat = on ? seatOf(this.spec) : null
     h.sit = on ? 1 : 0
     h.mount = on ? this.frame.matrixWorld : null
-    h.helmet = on
+    h.helmet = on && !!this.spec.bike
     h.roll = h.prop = 0
     h.pose = 'move'
   }
@@ -864,6 +999,7 @@ export class Vehicle {
       this.group.updateMatrixWorld(true)
       if (this.rider) this.settle(this.rider)
     }
+    if (this.spec.boat) this.group.updateMatrixWorld(true)
     const braking = this.driver !== 'none' && ((this.throttle < 0 && this.speed > 0.5) || this.handbrake)
     this.tail.material = braking ? brakeMat : tailMat
     this.bars.forEach((b, i) => (b.material = this.siren && Math.floor(time * 7) % 2 === i ? barOn : barOff))
@@ -874,7 +1010,7 @@ export class Vehicle {
     h.pos.copy(this.group.position)
     h.yaw = this.yaw
     h.roll = this.lean
-    h.prop = damp(h.prop, Math.abs(this.speed) < 1.3 ? 1 : 0, 9, 1 / 60)
+    h.prop = damp(h.prop, this.spec.bike && Math.abs(this.speed) < 1.3 ? 1 : 0, 9, 1 / 60)
   }
 
   wreck() {

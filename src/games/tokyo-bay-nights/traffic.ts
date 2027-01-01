@@ -228,6 +228,12 @@ export class Traffic {
     for (let i = 0; i < this.target; i++) this.spawn(24, 190)
   }
 
+  /** Empties the streets for a race. */
+  clear() {
+    for (const d of this.drivers) this.game.removeVehicle(d.v)
+    this.drivers = []
+  }
+
   private spawn(near: number, far: number) {
     const g = this.game
     const p = g.player.pos

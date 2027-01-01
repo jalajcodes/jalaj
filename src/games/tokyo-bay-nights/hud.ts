@@ -123,6 +123,15 @@ export class Hud {
       }
       return [w / 2 + sx, h / 2 + sy, out]
     }
+    const course = G.missions.course
+    if (course?.street) {
+      g.beginPath()
+      course.path.spots.forEach((s, i) => g[i ? 'lineTo' : 'moveTo'](...(at(s.x, s.z).slice(0, 2) as [number, number])))
+      g.closePath()
+      g.lineWidth = 6 * dpr
+      g.strokeStyle = '#ffb23e'
+      g.stroke()
+    }
     const dot = (px: number, pz: number, color: string, r: number, pin = false) => {
       const [sx, sy, out] = at(px, pz, pin)
       if (out && !pin) return
@@ -149,6 +158,10 @@ export class Hud {
       ['yard', '倉', '#d9c7a0'],
       ['tune', '改', '#c79be0'],
       ['race', '競', '#ffb23e'],
+      ['ramen', '麺', '#ff8f6b'],
+      ['arcade', '遊', '#7ff0e0'],
+      ['neon', '競', '#ffb23e'],
+      ['docks', '競', '#ffb23e'],
       ['ramp', '入', '#7fd0a5'],
       ['ramp2', '入', '#7fd0a5'],
       ['kaigan', '駅', '#e9e4d6'],
@@ -263,7 +276,7 @@ export class Hud {
     this.set('objective', heat.level > 0 && !m.active ? 'Get out of sight until the search ends' : m.objective)
     this.show('objective', !!$('objective').textContent)
     const t = m.targets[0]
-    const best = m.rival ?? G.laps[0]
+    const best = m.rival ?? G.best(m.course?.id)
     this.set(
       'distance',
       m.lapClock !== null

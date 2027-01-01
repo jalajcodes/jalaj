@@ -25,6 +25,7 @@ const KEYS = [
 const MORE_KEYS = [
   ['Q', 'Aim without a mouse'],
   ['H', 'Horn'],
+  ['T', 'Cheat codes'],
 ]
 const TOUCH = [
   ['Stick', 'Move, steer'],
@@ -213,6 +214,21 @@ const TOUCH = [
         <label>
           Look speed <input id="sensitivity" type="range" min="0.3" max="2.5" step="0.1" />
         </label>
+        <form id="cheat">
+          <label for="code">Cheat code</label>
+          <input
+            id="code"
+            type="text"
+            maxlength="20"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="go"
+          />
+          <button>Enter</button>
+          <p id="cheat-msg" role="status"></p>
+        </form>
         <p class="links">
           <a href="/">Leave</a>
           <button id="to-photo">Photo mode</button>
@@ -252,15 +268,38 @@ const TOUCH = [
     <section id="garage" aria-label="Tuning bay">
       <div class="panel">
         <header>
-          <h2>Tsubame GT</h2>
+          <h2 id="garage-t">Tsubame GT</h2>
           <p id="wallet"></p>
         </header>
+        <p class="sub">Cars and bikes</p>
+        <ul id="fleet"></ul>
+        <p class="sub">Tuning</p>
         <ul id="upgrades"></ul>
         <p class="sub">Paint</p>
         <div id="paints"></div>
         <button id="leave">Back to the street</button>
       </div>
     </section>
+
+    <section id="arcade" aria-label="Todoke, an arcade game">
+      <canvas
+        id="cabinet"
+        aria-label="Steer with the left and right arrows. Pick up parcels, avoid cars, drop them at the green doors."
+      ></canvas>
+      <p class="sub">
+        <span class="by-key">Left and right arrows to change lane.</span>
+        <span class="by-tap">Tap a side to change lane. </span>
+        Pick up parcels and take them to a 〒 door. The more you carry, the more it pays.
+      </p>
+      <button id="todoke-quit">Walk away</button>
+      <div id="todoke-over" hidden>
+        <h2 id="todoke-t">Game over</h2>
+        <p id="todoke-won"></p>
+        <button id="todoke-again">Play again · ¥10</button>
+        <button id="todoke-leave">Walk away</button>
+      </div>
+    </section>
+    <div id="fade" aria-hidden="true"></div>
 
     <section id="laps" aria-label="Lap times">
       <div class="panel">
@@ -285,6 +324,7 @@ const TOUCH = [
           <p class="sub">Your name, time, car and a replay of the lap will be public.</p>
         </form>
         <p id="lap-msg" role="status"></p>
+        <div id="lap-tracks" role="group" aria-label="Track"></div>
         <p class="sub">
           Race puts you on the start line against a see-through replay of that lap. You drive the car you are in, or the
           same car as the shadow if you are on foot.
@@ -415,6 +455,7 @@ const TOUCH = [
   #map,
   #garage,
   #laps,
+  #arcade,
   #photo,
   #error {
     position: fixed;
@@ -430,6 +471,7 @@ const TOUCH = [
   [data-mode='map'] #map,
   [data-mode='garage'] #garage,
   [data-mode='laps'] #laps,
+  [data-mode='arcade'] #arcade,
   [data-mode='photo'] #photo,
   [data-mode='error'] #error {
     display: grid;
@@ -883,6 +925,35 @@ const TOUCH = [
   #pause input {
     accent-color: var(--amber);
   }
+  #cheat {
+    display: grid;
+    grid-template-columns: 110px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  #code {
+    min-width: 0;
+    height: 44px;
+    padding: 0 10px;
+    border: 2px solid #ffffff40;
+    background: var(--deep);
+    text-transform: uppercase;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  #cheat button {
+    height: 44px;
+    padding: 0 14px;
+    background: var(--ink);
+    color: #1c1405;
+    font-weight: 700;
+  }
+  #cheat-msg {
+    grid-column: 1 / -1;
+    min-height: 24px;
+    margin-top: 4px;
+    color: #a5f0c0;
+    font-size: 14px;
+  }
   .links {
     display: flex;
     flex-wrap: wrap;
@@ -910,9 +981,94 @@ const TOUCH = [
     color: var(--amber);
     font: 400 46px/1 var(--head);
   }
+  #fade {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    background: #0b1013;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.25s;
+  }
+  .fading #fade {
+    opacity: 1;
+  }
+  #arcade {
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    padding: 16px;
+    background: #0a0d18f2;
+    text-align: center;
+  }
+  #cabinet {
+    width: min(92vw, calc((100dvh - 170px) * 0.75), 520px);
+    aspect-ratio: 3 / 4;
+    border: 6px solid #1b2450;
+    border-radius: 10px;
+    image-rendering: pixelated;
+    touch-action: none;
+  }
+  #arcade .sub {
+    max-width: 46ch;
+    margin: 0;
+  }
+  #arcade .by-tap,
+  .touch #arcade .by-key {
+    display: none;
+  }
+  .touch #arcade .by-tap {
+    display: inline;
+  }
+  #arcade button {
+    min-height: 44px;
+    padding: 0 18px;
+    border: 2px solid #ffffff40;
+    font-weight: 700;
+  }
+  @media (max-height: 480px) {
+    #arcade {
+      grid-template: 1fr auto / auto minmax(0, 260px);
+      gap: 12px 24px;
+      text-align: left;
+    }
+    #cabinet {
+      grid-row: 1 / 3;
+      width: calc((100dvh - 32px) * 0.75);
+    }
+    #arcade .sub {
+      align-self: end;
+    }
+    #todoke-quit {
+      align-self: start;
+      justify-self: start;
+    }
+  }
+  #todoke-over {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    gap: 10px;
+    width: min(300px, 86vw);
+    padding: 20px;
+    background: #10163af5;
+    border: 2px solid #7ff0e0;
+    border-radius: 10px;
+    translate: -50% -50%;
+  }
+  #todoke-over[hidden] {
+    display: none;
+  }
+  #todoke-over p {
+    margin: 0;
+  }
+  #garage .panel {
+    width: min(680px, 100%);
+  }
   #garage,
   #laps {
-    place-items: center start;
+    place-items: safe center start;
     padding: 24px clamp(20px, 5vw, 72px);
     overflow: auto;
     background: linear-gradient(90deg, #0d1c22f2, #0d1c2299 60%, transparent);
@@ -964,6 +1120,21 @@ const TOUCH = [
   #lap-post:disabled {
     background: #ffffff1f;
     color: #ffffffa6;
+  }
+  #lap-tracks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #lap-tracks button {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 2px solid #ffffff40;
+    font-weight: 700;
+  }
+  #lap-tracks button[aria-pressed='true'] {
+    border-color: var(--amber);
+    color: var(--amber);
   }
   #lap-msg {
     min-height: 24px;
@@ -1030,6 +1201,39 @@ const TOUCH = [
   #wallet {
     color: #a5f0c0;
     font-size: 24px;
+  }
+  #fleet {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+    gap: 0 28px;
+    padding: 0;
+    list-style: none;
+  }
+  #fleet li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 6px 0;
+    border-top: 1px solid #ffffff2e;
+  }
+  #fleet span {
+    grid-column: 1;
+    font-size: 13px;
+  }
+  #fleet button {
+    grid-row: 1 / 3;
+    grid-column: 2;
+    min-width: 92px;
+    min-height: 44px;
+    padding: 0 12px;
+    background: var(--ink);
+    color: #1c1405;
+    font-weight: 700;
+  }
+  #fleet button:disabled {
+    background: #ffffff1f;
+    color: #ffffffa6;
+    cursor: default;
   }
   #upgrades {
     padding: 0;

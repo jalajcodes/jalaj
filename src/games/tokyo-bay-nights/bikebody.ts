@@ -15,7 +15,7 @@ export type BikeKind = 'scooter' | 'naked' | 'super'
 type Slice = [z: number, y: number, w: number, h: number]
 
 /** A rounded shell through a row of cross-sections, closed at both ends. `box` below 1 squares it off. */
-function shell(slices: Slice[], box = 0.8, x = 0, seg = 14) {
+export function shell(slices: Slice[], box = 0.8, x = 0, seg = 14) {
   const pos: number[] = []
   const index: number[] = []
   const ring = ([z, y, w, h]: Slice) => {

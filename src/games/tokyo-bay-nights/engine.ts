@@ -194,6 +194,13 @@ export const ENGINES: Record<string, Engine> = {
   },
 }
 
+Object.assign(ENGINES, {
+  // A marine V8 breathing out just above the water.
+  runabout: { ...ENGINES.muscle, gears: 0, red: 4600, grit: 0.25, level: 0.9, body: 120 },
+  jetski: { ...ENGINES.scooter, red: 7600, idle: 1400, grit: 0.35, level: 0.7, body: 240 },
+  trawler: { ...ENGINES.van, gears: 0, idle: 420, red: 1900, turbo: undefined, level: 1, body: 95 },
+})
+
 const RATE = 24000
 
 /**
@@ -278,7 +285,6 @@ interface Playing {
 export class EngineVoice {
   private pipe: BiquadFilterNode
   private out: GainNode
-  private layers = new Map<string, Layer[]>()
   private playing: Playing[] = []
   private id = ''
   private boost = 0
@@ -291,6 +297,8 @@ export class EngineVoice {
     private c: BaseAudioContext,
     to: AudioNode,
     private vent: (loud: number) => void = () => {},
+    /** Shared between voices, as making these recordings is the slow part. */
+    readonly layers = new Map<string, Layer[]>(),
   ) {
     this.out = c.createGain()
     this.out.gain.value = 0
@@ -332,7 +340,7 @@ export class EngineVoice {
     })
   }
 
-  set(id: string, v: number, throttle: number, t = this.c.currentTime) {
+  set(id: string, v: number, throttle: number, pitch = 1, t = this.c.currentTime) {
     const e = ENGINES[id] ?? ENGINES.sedan
     const snap = id !== this.id
     if (snap) {
@@ -363,7 +371,7 @@ export class EngineVoice {
     // All layers turn at the same engine speed, heard or not, which keeps their firings in step with each other.
     const gap = Math.log(this.playing[1].rpm / this.playing[0].rpm)
     for (const p of this.playing) {
-      to(p.source.playbackRate, rpm / p.rpm)
+      to(p.source.playbackRate, (rpm / p.rpm) * pitch)
       const away = Math.abs(Math.log(rpm / p.rpm)) / gap
       to(p.gain.gain, away < 1 ? Math.cos((away * Math.PI) / 2) ** 2 : 0)
     }
