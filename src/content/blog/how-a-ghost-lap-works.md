@@ -3,7 +3,6 @@ title: 'How a ghost lap works'
 emoji: '👻'
 description: 'The see-through car you race in Tokyo Bay Nights is not a video. It is a list of positions, ten a second, that fits a whole lap in 12 KB.'
 date: 2027-01-01
-draft: true
 tags: [games, typescript, cloudflare]
 ---
 
