@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three/webgpu'
 import { clamp, seeded } from './core'
-import { EngineVoice } from './engine'
+import { ENGINES, EngineVoice } from './engine'
 
 const hz = (n: number) => 440 * 2 ** ((n - 69) / 12)
 export const STATIONS = ['Radio off', 'Bayline FM 84.5', 'Drift Frequency', 'Quiet Pier']
@@ -15,6 +15,8 @@ export class AudioEngine {
   private noise!: AudioBuffer
   private eng?: EngineVoice
   private skid?: GainNode
+  private road?: GainNode
+  private wind?: GainNode
   private siren?: { o: OscillatorNode; g: GainNode }
   private sea?: GainNode
   private rain?: GainNode
@@ -44,8 +46,19 @@ export class AudioEngine {
     const d = this.noise.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
 
-    this.eng = new EngineVoice(c, this.master, this.noise, (loud) => this.burst(5200, 0.28, 0.08 * loud, 'bandpass'))
-    this.skid = this.loop(1500, 2.5)
+    this.eng = new EngineVoice(c, this.master, (loud) => this.burst(5200, 0.28, 0.08 * loud, 'bandpass'))
+    // Making all of these in one go would hold up the first frame on a phone.
+    const ready = Object.keys(ENGINES)
+    const next = () => {
+      const id = ready.shift()
+      if (!id) return
+      this.eng!.prepare(id)
+      setTimeout(next, 60)
+    }
+    setTimeout(next, 60)
+    this.skid = this.squeal()
+    this.road = this.loop(210, 0.5)
+    this.wind = this.loop(900, 0.4)
     this.sea = this.loop(420, 0.4)
     this.rain = this.loop(5200, 0.3)
     const so = c.createOscillator()
@@ -70,6 +83,38 @@ export class AudioEngine {
     g.gain.value = 0
     s.connect(f).connect(g).connect(this.master)
     s.start()
+    return g
+  }
+
+  /** Tyres sing a wavering note or two over the scrubbing, rather than hiss. */
+  private squeal() {
+    const c = this.ctx!
+    const g = c.createGain()
+    g.gain.value = 0
+    g.connect(this.master)
+    const s = c.createBufferSource()
+    s.buffer = this.noise
+    s.loop = true
+    const waver = c.createOscillator()
+    waver.frequency.value = 5.3
+    for (const [freq, q, k] of [
+      [780, 14, 2.2],
+      [1130, 18, 1.6],
+      [420, 1, 0.5],
+    ]) {
+      const f = c.createBiquadFilter()
+      f.type = 'bandpass'
+      f.frequency.value = freq
+      f.Q.value = q
+      const sway = c.createGain()
+      sway.gain.value = freq * 0.035
+      waver.connect(sway).connect(f.frequency)
+      const level = c.createGain()
+      level.gain.value = k
+      s.connect(f).connect(level).connect(g)
+    }
+    s.start()
+    waver.start()
     return g
   }
 
@@ -200,10 +245,13 @@ export class AudioEngine {
     const set = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k)
     if (car) {
       this.eng.set(car.id, Math.abs(car.speed) / car.top, car.throttle)
-      set(this.skid!.gain, car.slip * 0.24)
+      const speed = Math.abs(car.speed)
+      set(this.skid!.gain, clamp(car.slip * 1.3 - 0.25, 0, 1) * clamp(speed / 6, 0, 1) * 0.2)
+      set(this.road!.gain, clamp(speed / 30, 0, 1) * 0.1, 0.15)
+      set(this.wind!.gain, clamp(speed / 60, 0, 1.2) ** 2 * 0.07, 0.15)
     } else {
       this.eng.off()
-      set(this.skid!.gain, 0)
+      for (const n of [this.skid, this.road, this.wind]) set(n!.gain, 0)
     }
     set(this.sea!.gain, shore * (0.05 + 0.03 * Math.sin(t * 0.7)), 0.3)
     set(this.rain!.gain, rain * 0.075, 0.3)

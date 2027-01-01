@@ -82,7 +82,7 @@ There is no state machine and no list of flags. The current line of the function
 
 ## The sound
 
-Each engine is one oscillator whose wave is built from its firing order, so the V8 burbles, the diesel van clatters and the scooter putters, with fake gears so the pitch climbs and drops. The sea is filtered noise that gets louder near the shore. The three radio stations are not recordings: a small scheduler composes them a few notes at a time while you drive.
+Each engine is built one firing at a time: a puff of pressure for every cylinder, in its real firing order and never quite the same twice, sent down an echoing exhaust pipe. That makes the V8 burble and the diesel van clatter. The game makes short loops of this at several engine speeds and fades between them as you drive, with fake gears so the pitch climbs and drops. The sea is filtered noise that gets louder near the shore. The three radio stations are not recordings: a small scheduler composes them a few notes at a time while you drive.
 
 ## Testing a city
 

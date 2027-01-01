@@ -9,15 +9,15 @@ interface Engine {
   gears: number
   /** How open the exhaust is: the cut-off in Hz at idle, and how much the revs and the throttle add. */
   open: [number, number, number]
-  /** Rough noise carried on each firing. */
+  /** Rushing air in each firing. */
   grit: number
   level: number
   turbo?: number
   /** Share of top speed at which first gear runs out. */
   first?: number
-  /** Uneven running, in cents of pitch. */
+  /** How much one firing differs from the next. */
   rough: number
-  /** Where the exhaust and frame ring, in Hz. */
+  /** The note the exhaust pipe rings at, in Hz. */
   body: number
 }
 
@@ -194,24 +194,55 @@ export const ENGINES: Record<string, Engine> = {
   },
 }
 
-/** The sound of one cycle as harmonics of it: the sum of a short pulse for every firing. */
-export function harmonics(e: Engine, n = 128) {
-  const real = new Float32Array(n)
-  const imag = new Float32Array(n)
-  const width = e.fires.length * 3
-  for (let h = 1; h < n; h++) {
-    const fall = 1 / (1 + (h / width) ** 1.5)
+const RATE = 24000
+
+/**
+ * A second or so of an engine held at steady revs, as a seamless loop. Every firing is a puff of pressure with some
+ * rushing air in it, no two quite alike, sent down an exhaust pipe that echoes.
+ */
+export function bake(e: Engine, rpm: number) {
+  const cycles = Math.max(8, Math.round(rpm / 120))
+  const length = (120 / rpm) * RATE
+  const n = Math.round(cycles * length)
+  const raw = new Float32Array(n)
+  const decay = Math.max(0.0009, (0.3 * 120) / rpm / e.fires.length) * RATE
+  const rise = 0.0005 * RATE
+  for (let c = 0; c < cycles; c++) {
     for (const [at, hard] of e.fires) {
-      real[h] += Math.cos(2 * Math.PI * h * at) * hard * fall
-      imag[h] += Math.sin(2 * Math.PI * h * at) * hard * fall
+      const late = (Math.random() - 0.5) * 0.0006 * e.rough
+      const size = hard * (1 + (Math.random() - 0.5) * 0.022 * e.rough)
+      const from = (c + at + late) * length
+      const first = Math.ceil(from)
+      for (let k = first; k < from + decay * 6; k++) {
+        const t = k - from
+        const puff = size * (1 - Math.exp(-t / rise)) * Math.exp(-t / decay)
+        raw[((k % n) + n) % n] += puff * (1 + (Math.random() * 2 - 1) * (0.25 + e.grit * 3))
+      }
     }
   }
-  const power = Math.sqrt(real.reduce((t, r, h) => t + r * r + imag[h] ** 2, 0) / 2)
-  for (let h = 1; h < n; h++) {
-    real[h] /= power
-    imag[h] /= power
+  const echo = Math.round(RATE / (2 * e.body))
+  const pipe = new Float32Array(echo)
+  const out = new Float32Array(n)
+  const edge = 1 - Math.exp((-2 * Math.PI * (e.open[0] + e.open[1] + e.open[2]) * 1.9) / RATE)
+  const floor = 1 - Math.exp((-2 * Math.PI * 35) / RATE)
+  let dull = 0
+  let low = 0
+  let soft = 0
+  // The first time round only fills the pipe, so that the end of the loop runs into its start.
+  for (let pass = 0, at = 0; pass < 2; pass++) {
+    for (let k = 0; k < n; k++) {
+      dull += (pipe[at] - dull) * 0.45
+      const x = raw[k] - dull * 0.62
+      pipe[at] = x
+      at = (at + 1) % echo
+      low += (x - low) * floor
+      soft += (x - low - soft) * edge
+      out[k] = soft
+    }
   }
-  return { real, imag }
+  const loud = Math.sqrt(out.reduce((t, x) => t + x * x, 0) / n)
+  for (let k = 0; k < n; k++) out[k] = Math.tanh((out[k] / loud) * 0.8)
+  return out
 }
 
 /** Revs on a belt drive, which follow the throttle more than the road. */
@@ -233,28 +264,32 @@ export function shift(e: Engine, v: number, throttle: number, gear: number) {
 export const geared = (e: Engine, v: number, throttle: number, gear: number) =>
   clamp((e.red * v) / reach(e, gear), e.idle + (gear === 1 ? Math.abs(throttle) * 0.3 * (e.red - e.idle) : 0), e.red)
 
+interface Layer {
+  rpm: number
+  buffer: AudioBuffer
+}
+interface Playing {
+  rpm: number
+  source: AudioBufferSourceNode
+  gain: GainNode
+}
+
 /** One running engine, which takes on the sound of whichever vehicle it is in. */
 export class EngineVoice {
-  private osc: OscillatorNode
   private pipe: BiquadFilterNode
   private out: GainNode
-  private grit: GainNode
-  private whine: OscillatorNode
-  private whineGain: GainNode
-  private waves = new Map<string, PeriodicWave>()
+  private layers = new Map<string, Layer[]>()
+  private playing: Playing[] = []
   private id = ''
   private boost = 0
   private at = 0
   private gear = 1
   private changed = -1
   private rpm = 0
-  private wander: GainNode
-  private body: BiquadFilterNode
 
   constructor(
     private c: BaseAudioContext,
     to: AudioNode,
-    noise: AudioBuffer,
     private vent: (loud: number) => void = () => {},
   ) {
     this.out = c.createGain()
@@ -262,42 +297,39 @@ export class EngineVoice {
     this.out.connect(to)
     this.pipe = c.createBiquadFilter()
     this.pipe.type = 'lowpass'
-    this.pipe.Q.value = 0.6
-    this.body = c.createBiquadFilter()
-    this.body.type = 'peaking'
-    this.body.Q.value = 1.1
-    this.body.gain.value = 7
-    this.pipe.connect(this.body).connect(this.out)
-    this.osc = c.createOscillator()
-    this.osc.connect(this.pipe)
+    this.pipe.Q.value = 0.5
+    this.pipe.connect(this.out)
+  }
 
-    // The firings themselves open and close the noise, so it rattles in time.
-    const hiss = c.createBufferSource()
-    hiss.buffer = noise
-    hiss.loop = true
-    const band = c.createBiquadFilter()
-    band.type = 'bandpass'
-    band.frequency.value = 1900
-    band.Q.value = 0.7
-    const gate = c.createGain()
-    gate.gain.value = 0
-    this.osc.connect(gate.gain)
-    this.grit = c.createGain()
-    this.grit.gain.value = 0
-    hiss.connect(band).connect(gate).connect(this.grit).connect(this.out)
+  /** Recordings of one engine at a few speeds, close enough together that stretching one to the next sounds natural. */
+  prepare(id: string) {
+    let layers = this.layers.get(id)
+    if (layers) return layers
+    const e = ENGINES[id] ?? ENGINES.sedan
+    const steps = Math.ceil(Math.log(e.red / e.idle) / Math.log(1.6))
+    layers = Array.from({ length: steps + 1 }, (_, i) => {
+      const rpm = e.idle * (e.red / e.idle) ** (i / steps)
+      const sound = bake(e, rpm)
+      const buffer = this.c.createBuffer(1, sound.length, RATE)
+      buffer.copyToChannel(sound, 0)
+      return { rpm, buffer }
+    })
+    this.layers.set(id, layers)
+    return layers
+  }
 
-    const drift = c.createBiquadFilter()
-    drift.type = 'lowpass'
-    drift.frequency.value = 14
-    this.wander = c.createGain()
-    this.wander.gain.value = 0
-    hiss.connect(drift).connect(this.wander).connect(this.osc.detune)
-
-    this.whine = c.createOscillator()
-    this.whineGain = c.createGain()
-    this.whineGain.gain.value = 0
-    this.whine.connect(this.whineGain).connect(this.out)
-    for (const s of [this.osc, hiss, this.whine]) s.start()
+  private swap(id: string, t: number) {
+    for (const p of this.playing) p.source.stop(t)
+    this.playing = this.prepare(id).map(({ rpm, buffer }) => {
+      const source = this.c.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      const gain = this.c.createGain()
+      gain.gain.value = 0
+      source.connect(gain).connect(this.pipe)
+      source.start(t)
+      return { rpm, source, gain }
+    })
   }
 
   set(id: string, v: number, throttle: number, t = this.c.currentTime) {
@@ -308,17 +340,9 @@ export class EngineVoice {
       this.boost = 0
       this.gear = 1
       this.rpm = 0
-      this.body.frequency.value = e.body
-      // The noise loses most of its strength to the filter that slows it down.
-      this.wander.gain.value = e.rough * 25
-      let w = this.waves.get(id)
-      if (!w) {
-        const { real, imag } = harmonics(e)
-        this.waves.set(id, (w = this.c.createPeriodicWave(real, imag, { disableNormalization: true })))
-      }
-      this.osc.setPeriodicWave(w)
+      this.swap(id, t)
     }
-    const to = (p: AudioParam, x: number, k = 0.06) => p.setTargetAtTime(x, t, snap ? 0.005 : k)
+    const to = (p: AudioParam, x: number, k = 0.05) => (snap ? p.setValueAtTime(x, t) : p.setTargetAtTime(x, t, k))
     const dt = clamp(t - this.at, 0, 0.1)
     this.at = t
     // Braking shuts the throttle. Only once stopped does a negative one mean backing up.
@@ -336,10 +360,15 @@ export class EngineVoice {
     // Small engines spin up and down quickly, big ones less so, and none in an instant.
     rpm = this.rpm = this.rpm ? this.rpm + (rpm - this.rpm) * (1 - Math.exp(-dt * (e.red > 8000 ? 11 : 8))) : rpm
     const high = rpm / e.red
-    to(this.osc.frequency, rpm / 120)
-    to(this.pipe.frequency, e.open[0] + e.open[1] * high + e.open[2] * push)
-    to(this.grit.gain, e.grit * (0.5 + push * 0.5))
-    this.out.gain.setTargetAtTime(e.level * (0.04 + 0.045 * push + 0.015 * high), t, 0.06)
+    // All layers turn at the same engine speed, heard or not, which keeps their firings in step with each other.
+    const gap = Math.log(this.playing[1].rpm / this.playing[0].rpm)
+    for (const p of this.playing) {
+      to(p.source.playbackRate, rpm / p.rpm)
+      const away = Math.abs(Math.log(rpm / p.rpm)) / gap
+      to(p.gain.gain, away < 1 ? Math.cos((away * Math.PI) / 2) ** 2 : 0)
+    }
+    to(this.pipe.frequency, 1.9 * (e.open[0] + e.open[1] * high + e.open[2] * push))
+    this.out.gain.setTargetAtTime(e.level * (0.085 + 0.12 * push + 0.05 * high), t, 0.06)
 
     const want = e.turbo ? push * clamp((high - 0.3) * 2, 0, 1) : 0
     if (this.boost > 0.5 && push < 0.15) {
@@ -347,8 +376,6 @@ export class EngineVoice {
       this.boost = 0
     }
     this.boost += (want - this.boost) * (1 - Math.exp(-dt * 2.2))
-    to(this.whine.frequency, 2200 + this.boost * 3600)
-    to(this.whineGain.gain, (e.turbo ?? 0) * this.boost ** 2 * 0.02)
   }
 
   off(t = this.c.currentTime) {
