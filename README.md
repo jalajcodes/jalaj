@@ -11,10 +11,10 @@ Built with [Astro](https://astro.build), [Tailwind CSS](https://tailwindcss.com)
 
 [![A red sports car on a wet Tokyo street at night, with the title Tokyo Bay Nights](public/tokyo-bay-nights.jpg)](https://jalaj.fyi/tokyo-bay-nights/)
 
-An open-world driving game set in an invented Tokyo bayside city. **[Play it in your browser](https://jalaj.fyi/tokyo-bay-nights/)**; there is nothing to install.
+An open-world game of cars and motorbikes, set in an invented Tokyo bayside city. **[Play it in your browser](https://jalaj.fyi/tokyo-bay-nights/)**; there is nothing to install.
 
 - **To do:** twelve story jobs, taxi fares, street races on the expressway, drifting, train rides, a tuning garage, photo mode and 30 hidden daruma.
-- **Controls:** WASD to move and drive, F to get in or out, Space to jump or brake, E for jobs and shops, Esc to pause and see the rest. Gamepads and touch screens work too.
+- **Controls:** WASD to move and drive, F to get in or out, Space to jump or brake, E for jobs and shops, Esc to pause and see the rest. Gamepads work too, and phones get a stick, pedals and buttons, and you drag the view to look around.
 - **How it is made:** Three.js with its WebGPU renderer (WebGL 2 where WebGPU is missing) and Rapier physics in WebAssembly. The city, cars, people, music and sound are all generated in code, with no model or audio files.
 - **Where it lives:** the code is in `src/games/tokyo-bay-nights/` and the page is `src/pages/tokyo-bay-nights.astro`. In `npm run dev`, `window.game` is there for debugging.
 

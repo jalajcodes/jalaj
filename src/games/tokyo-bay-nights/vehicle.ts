@@ -1,7 +1,9 @@
 import * as THREE from 'three/webgpu'
 import { attribute, select } from 'three/tsl'
 import { LAYER, Physics, RAPIER, STEP, WATER_Y, clamp, damp, groups, lerp } from './core'
+import { SEATS, bikeBody, type BikeKind } from './bikebody'
 import { carBody, type CarGeo } from './carbody'
+import { Human, type Seat } from './humans'
 
 export interface Spec {
   id: string
@@ -24,6 +26,7 @@ export interface Spec {
   /** Height of the rear wing above the boot. */
   wing?: number
   stripe?: string
+  bike?: BikeKind
 }
 
 export const SPECS: Record<string, Spec> = {
@@ -315,16 +318,90 @@ export const SPECS: Record<string, Spec> = {
     paints: ['#eef0ec'],
   },
 }
+const bike = (
+  id: string,
+  kind: BikeKind,
+  name: string,
+  rest: Pick<Spec, 'L' | 'base' | 'r' | 'mass' | 'top' | 'acc' | 'grip' | 'value' | 'paints'>,
+): Spec => ({
+  id,
+  name,
+  bike: kind,
+  W: 0.7,
+  taper: 0,
+  body: [],
+  // Only the height of the seat and tank matters here: it sets the size of the solid body.
+  cabin: [
+    [-0.5, 0.8],
+    [-0.35, 0.95],
+    [0.2, 0.95],
+    [0.35, 0.8],
+  ],
+  ...rest,
+})
+Object.assign(SPECS, {
+  scooter: bike('scooter', 'scooter', 'Koma 50', {
+    L: 1.8,
+    base: 1.26,
+    r: 0.235,
+    mass: 190,
+    top: 22,
+    acc: 7.5,
+    grip: 2.1,
+    value: 60,
+    paints: ['#e8d9b8', '#9cc5c1', '#b32418', '#f0efe8', '#59704f'],
+  }),
+  naked: bike('naked', 'naked', 'Tombo 400', {
+    L: 2.05,
+    base: 1.42,
+    r: 0.31,
+    mass: 260,
+    top: 47,
+    acc: 14,
+    grip: 2.45,
+    value: 420,
+    paints: ['#1f5f8b', '#b32418', '#262a2d', '#c99a3a'],
+  }),
+  superbike: bike('superbike', 'super', 'Raiden RR', {
+    L: 2.05,
+    base: 1.42,
+    r: 0.31,
+    mass: 280,
+    top: 60,
+    acc: 20,
+    grip: 2.7,
+    value: 1300,
+    paints: ['#b32418', '#1f5f8b', '#e9ebe8', '#2f6b57'],
+  }),
+})
+/** Bikes too slow for the expressway stay on the streets. */
+export const fast = (id: string) => SPECS[id].top > 25
+
 export const TRAFFIC_MIX = [
   ...['kei', 'kei', 'kei', 'kei', 'sedan', 'sedan', 'sedan', 'taxi', 'taxi', 'taxi', 'van', 'van'],
   ...['coupe', 'coupe', 'sport', 'roadster', 'muscle', 'hyper'],
+  ...['scooter', 'scooter', 'naked', 'naked', 'superbike'],
 ]
 
 const cache = new Map<string, CarGeo>()
 export function geometry(s: Spec) {
   let g = cache.get(s.id)
-  if (!g) cache.set(s.id, (g = carBody(s)))
+  if (!g) cache.set(s.id, (g = s.bike ? bikeBody(s, s.bike) : carBody(s)))
   return g
+}
+
+/** Where the wheels are drawn: two in line for a bike, two a side for a car. */
+export const wheelSpots = (s: Spec) =>
+  s.bike
+    ? [1, -1].map((end) => ({ x: 0, z: (end * s.base) / 2 }))
+    : [1, -1].flatMap((end) => [-1, 1].map((side) => ({ x: side * (s.W / 2 - 0.14), z: (end * s.base) / 2 })))
+
+/** The driver's seat of a car, on whichever side they get in, or the saddle of a bike. */
+export function seatOf(s: Spec): Seat {
+  if (s.bike) return SEATS[s.bike]
+  const roof = Math.max(...s.cabin.map((c) => c[1]))
+  const hip = Math.max(0.24, roof - 1.04)
+  return { hip: [hip, 0], hands: [0.17, hip + 0.38, 0.44], feet: [0.12, 0.2, 0.62], lean: -0.22 }
 }
 
 const trimMat = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.2, metalness: 0.3 })
@@ -336,6 +413,7 @@ export const tailMat = new THREE.MeshBasicNodeMaterial({ color: '#7d1710' })
 const brakeMat = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(3.2, 0.25, 0.12) })
 const barOn = new THREE.MeshBasicNodeMaterial({ color: new THREE.Color(5, 0.15, 0.1) })
 const barOff = new THREE.MeshBasicNodeMaterial({ color: '#6d1410' })
+const gapMat = new THREE.MeshBasicNodeMaterial({ vertexColors: true })
 const barGeo = new THREE.BoxGeometry(0.56, 0.16, 0.24)
 
 const tmp = new THREE.Vector3()
@@ -353,6 +431,21 @@ export class Vehicle {
   tune: Tune = { engine: 0, tyres: 0, handling: 0 }
   body: RAPIER.RigidBody
   group = new THREE.Group()
+  /** Holds everything that is drawn. On a bike it leans over while the physics body stays upright. */
+  private frame = new THREE.Group()
+  private fork: THREE.Mesh | null = null
+  /** How far forward the steering turns about. */
+  private headstock = 0
+  lean = 0
+  private leanWas = 0
+  /** Lying on its side after throwing its rider. */
+  fallen = false
+  /** Whoever is riding a bike in traffic. */
+  rider: Human | null = null
+  /** Somebody local is still at the wheel, waiting to be thrown out. */
+  taken = false
+  private doors: ({ hinge: THREE.Group; gap: THREE.Mesh; open: number; hold: number } | undefined)[] = []
+  private clock = 0
   pos = new THREE.Vector3()
   vel = new THREE.Vector3()
   ang = new THREE.Vector3()
@@ -386,7 +479,7 @@ export class Vehicle {
   private still = 0
   lastVel = new THREE.Vector3()
   private wheels: {
-    m: THREE.Mesh
+    m: THREE.Mesh | null
     x: number
     z: number
     y: number
@@ -424,7 +517,7 @@ export class Vehicle {
           { x: 0, y: 0.42, z: 0 },
           {
             x: (m / 12) * (h * h + s.L * s.L),
-            y: (m / 12) * (s.W * s.W + s.L * s.L),
+            y: (m / 12) * (s.W * s.W + s.L * s.L) * (s.bike ? 1.7 : 1),
             z: (m / 12) * (h * h + s.W * s.W) * 1.6,
           },
           { x: 0, y: 0, z: 0, w: 1 },
@@ -459,18 +552,25 @@ export class Vehicle {
       const o = new THREE.Mesh(g, mat)
       o.castShadow = cast
       o.receiveShadow = cast
-      this.group.add(o)
+      this.frame.add(o)
       return o
     }
     add(geo.paint, this.paintMat)
     add(geo.trim, trimMat)
     add(geo.head, headMat, false)
     this.tail = add(geo.tail, tailMat, false)
+    if (geo.fork) this.fork = add(geo.fork, trimMat)
+    if (s.bike) {
+      this.headstock = SEATS[s.bike].hands[2]
+      this.lean = this.leanWas = 0.16
+    }
+    this.group.add(this.frame)
     for (const front of [true, false])
       for (const side of [-1, 1])
         this.wheels.push({
-          m: add(geo.wheel, wheelMat),
-          x: side * (s.W / 2 - 0.14),
+          // A bike stands on four points like a car, which keeps it steady, but only two are drawn.
+          m: s.bike && side < 0 ? null : add(geo.wheel, wheelMat),
+          x: s.bike ? side * 0.3 : side * (s.W / 2 - 0.14),
           z: (front ? 1 : -1) * (s.base / 2),
           y: s.r,
           spin: 0,
@@ -535,6 +635,7 @@ export class Vehicle {
     this.prevQuat.copy(this.quat)
     this.impact = 0
     this.steerWas = this.steerNow
+    this.leanWas = this.lean
     for (const w of this.wheels) {
       w.wasY = w.y
       w.wasSpin = w.spin
@@ -552,7 +653,8 @@ export class Vehicle {
     const throttle = dead ? 0 : this.throttle
     const v = Math.abs(this.speed)
     const mod = this.tune
-    const maxSteer = 0.62 / (1 + v * (0.055 - mod.handling * 0.006))
+    const maxSteer = (0.62 / (1 + v * (0.055 - mod.handling * 0.006))) * (s.bike ? 0.62 : 1)
+    if (s.bike) this.balance(dt)
     this.steerNow = damp(this.steerNow, clamp(this.steer, -1, 1) * maxSteer, 9 + mod.handling * 1.5, dt)
     const hold = s.grip * (1 + mod.tyres * 0.08) * (1 - Vehicle.wet * (0.24 - mod.tyres * 0.05))
     this.grounded = 0
@@ -656,6 +758,74 @@ export class Vehicle {
     } else this.still = 0
   }
 
+  private balance(dt: number) {
+    const ridden = this.driver !== 'none'
+    if (ridden) {
+      this.fallen = false
+      const tip = Math.asin(clamp(this.left.y, -1, 1))
+      const roll = this.ang.dot(this.fwd)
+      const fix = (-tip * 9 - roll) * (this.up.y > 0 ? 0.35 : 1)
+      const a = this.ang
+      this.body.setAngvel({ x: a.x + this.fwd.x * fix, y: a.y + this.fwd.y * fix, z: a.z + this.fwd.z * fix }, true)
+      this.ang.addScaledVector(this.fwd, fix)
+    }
+    const bend = clamp(Math.atan((this.ang.y * this.speed) / 15), -0.82, 0.82)
+    const want = this.fallen ? 1.32 : ridden ? (Math.abs(this.speed) < 1 ? 0.07 : bend) : 0.16
+    this.lean = damp(this.lean, want, this.fallen ? 7 : 8, dt)
+    this.rider?.advance(dt)
+  }
+
+  /** Puts a person on the saddle, or takes them off. */
+  carry(h: Human, on: boolean) {
+    h.seat = on ? seatOf(this.spec) : null
+    h.sit = on ? 1 : 0
+    h.mount = on ? this.frame.matrixWorld : null
+    h.helmet = on
+    h.roll = h.prop = 0
+    h.pose = 'move'
+  }
+
+  /** Opens a front door, left (1) or right (-1), which falls shut by itself after a while. */
+  openDoor(side: number, hold: number) {
+    const set = geometry(this.spec).doors
+    if (!set) return
+    const i = side > 0 ? 0 : 1
+    let d = this.doors[i]
+    if (!d) {
+      const hinge = new THREE.Group()
+      const { paint, trim, hinge: at } = set.sides[i]
+      for (const [g, mat] of [
+        [paint, this.paintMat],
+        [trim, trimMat],
+      ] as const) {
+        const m = new THREE.Mesh(g, mat)
+        m.castShadow = m.receiveShadow = true
+        hinge.add(m)
+      }
+      hinge.position.set(...at)
+      const gap = new THREE.Mesh(set.gaps[i], gapMat)
+      hinge.visible = gap.visible = false
+      this.frame.add(hinge, gap)
+      d = this.doors[i] = { hinge, gap, open: 0, hold: 0 }
+    }
+    d.hold = hold
+  }
+
+  private swing(dt: number) {
+    this.doors.forEach((d, i) => {
+      if (!d) return
+      d.hold -= dt
+      const was = d.open
+      d.open = clamp(d.open + (d.hold > 0 ? dt / 0.3 : -dt / 0.24), 0, 1)
+      d.hinge.visible = d.gap.visible = d.open > 0
+      const k = d.open * d.open * (3 - 2 * d.open)
+      d.hinge.rotation.y = (i ? 1 : -1) * k * 1.15
+      if (was > 0 && d.open === 0) this.slammed = true
+    })
+  }
+  /** Set for one frame when a door has just shut. */
+  slammed = false
+
   right() {
     this.flipped = 0
     this.body.setTranslation({ x: this.pos.x, y: this.pos.y + 1, z: this.pos.z }, true)
@@ -667,21 +837,44 @@ export class Vehicle {
   render(alpha: number, time: number, eye: THREE.Vector3) {
     this.group.position.lerpVectors(this.prevPos, this.pos, alpha)
     this.group.quaternion.slerpQuaternions(this.prevQuat, this.quat, alpha)
+    const passed = Math.min(0.1, time - this.clock)
+    this.clock = time
+    this.swing(passed)
     const geo = geometry(this.spec)
     const wheel = this.pos.distanceToSquared(eye) > 45 ** 2 ? geo.wheelFar : geo.wheel
+    const turned = lerp(this.steerWas, this.steerNow, alpha)
     for (const w of this.wheels) {
+      if (!w.m) continue
       w.m.geometry = wheel
-      w.m.position.set(w.x, lerp(w.wasY, w.y, alpha), w.z)
-      w.m.rotation.set(
-        lerp(w.wasSpin, w.spin, alpha),
-        w.front ? lerp(this.steerWas, this.steerNow, alpha) : 0,
-        0,
-        'YXZ',
-      )
+      w.m.position.set(this.spec.bike ? 0 : w.x, lerp(w.wasY, w.y, alpha), w.z)
+      w.m.rotation.set(lerp(w.wasSpin, w.spin, alpha), w.front ? turned * (this.spec.bike ? 1.3 : 1) : 0, 0, 'YXZ')
+    }
+    if (this.fork) {
+      const lean = lerp(this.leanWas, this.lean, alpha)
+      this.frame.rotation.z = -lean
+      this.frame.position.y = this.fallen ? Math.sin(lean) * 0.24 : 0
+      const z = this.headstock
+      const [s, c] = [Math.sin(turned * 1.3), Math.cos(turned * 1.3)]
+      this.fork.rotation.set(0, turned * 1.3, 0)
+      this.fork.position.set(-s * z, 0, z * (1 - c))
+      const ahead = this.spec.base / 2 - z
+      const front = this.wheels.find((w) => w.m && w.front)!.m!
+      front.position.x = s * ahead
+      front.position.z = z + c * ahead
+      this.group.updateMatrixWorld(true)
+      if (this.rider) this.settle(this.rider)
     }
     const braking = this.driver !== 'none' && ((this.throttle < 0 && this.speed > 0.5) || this.handbrake)
     this.tail.material = braking ? brakeMat : tailMat
     this.bars.forEach((b, i) => (b.material = this.siren && Math.floor(time * 7) % 2 === i ? barOn : barOff))
+  }
+
+  /** Moves a rider with the bike: into the bend, down behind the screen, or with a foot on the ground. */
+  settle(h: Human) {
+    h.pos.copy(this.group.position)
+    h.yaw = this.yaw
+    h.roll = this.lean
+    h.prop = damp(h.prop, Math.abs(this.speed) < 1.3 ? 1 : 0, 9, 1 / 60)
   }
 
   wreck() {

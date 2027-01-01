@@ -18,7 +18,7 @@ import {
 import { uNight } from './environment'
 import type { Game } from './game'
 import { Batch, board } from './geo'
-import { SPECS, TRAFFIC_MIX, type Vehicle } from './vehicle'
+import { SPECS, TRAFFIC_MIX, fast, type Vehicle } from './vehicle'
 
 type Corner = [x: number, z: number, radius: number]
 export interface Spot {
@@ -154,6 +154,7 @@ export class Runner {
   private off: number
   private shy = 0
   private stuck = 0
+  private honk = 0
 
   constructor(
     public v: Vehicle,
@@ -203,17 +204,48 @@ export class Runner {
       }
       if (ahead < 5 + speed * 0.35) want = Math.min(want, Math.max(0, theirs) + Math.max(0, ahead - 2) * 0.8)
     }
+    const gap = this.person(game)
+    if (gap < Infinity) {
+      want = Math.min(want, Math.sqrt(2 * 9 * Math.max(0, gap - 2.5)))
+      if (speed < 1.5 && (this.honk += STEP) > 1.4) {
+        this.honk = -3.5
+        game.audio.horn(v.pos, v.spec.mass)
+      }
+    }
     this.off += clamp(LANES[this.lane] - this.off, -5 * STEP, 5 * STEP)
 
     const aim = path.at(this.s + 7 + speed * 0.42, this.off)
     const d = wrapAngle(Math.atan2(aim.x - v.pos.x, aim.z - v.pos.z) - v.yaw)
     v.steer = clamp(d * 2.3, -1, 1)
-    v.throttle = clamp((want - v.speed) * 0.5, -1, 1)
+    // Holds the brakes once stopped, or it would creep down the slopes.
+    v.handbrake = want < 0.3 && Math.abs(v.speed) < 1
+    v.throttle = want < 0.3 ? (v.speed > 0.4 ? -1 : 0) : clamp((want - v.speed) * 0.5, -1, 1)
     this.stuck = want > 4 && Math.abs(v.speed) < 1 ? this.stuck + STEP : 0
     if (this.stuck > 3) {
       this.stuck = 0
       this.recover()
     }
+  }
+
+  /** Clear road, in metres, before someone standing in the way. */
+  private person(game: Game) {
+    const v = this.v
+    let gap = Infinity
+    for (const h of game.humans) {
+      if (h.hidden || h.dead || h.mount || Math.abs(h.pos.y - v.pos.y) > 3) continue
+      if (h === game.player.human && game.player.perch === v) continue
+      const rx = h.pos.x - v.pos.x
+      const rz = h.pos.z - v.pos.z
+      if (Math.abs(rx) + Math.abs(rz) > 90) continue
+      // On a bend the road, not the bonnet, says who is in the way.
+      const at = this.path.locate(h.pos.x, h.pos.z)
+      const along = this.path.span(this.s, at.s)
+      const lane = this.path.at(at.s)
+      const off = (h.pos.x - lane.x) * Math.cos(lane.yaw) - (h.pos.z - lane.z) * Math.sin(lane.yaw)
+      if (along < 0 || Math.abs(off - this.off) > v.spec.W / 2 + 0.9) continue
+      gap = Math.min(gap, along - v.spec.L / 2)
+    }
+    return gap
   }
 
   private recover() {
@@ -393,10 +425,6 @@ export class Highway {
     mesh(strip, glow, false)
     this.lamps(solid)
     this.bridge(solid)
-    const m = new THREE.Mesh(solid.geometry(), new THREE.MeshStandardNodeMaterial({ vertexColors: true }))
-    m.castShadow = m.receiveShadow = true
-    this.scene.add(m)
-
     for (const [x, z, yaw, text, bg] of [
       [6, 352, -Math.PI / 2, '湾岸環状線 入口', '#1d6b4a'],
       [-312, -360, -Math.PI / 2, '湾岸環状線 入口', '#1d6b4a'],
@@ -407,8 +435,17 @@ export class Highway {
       b.position.set(x, 6.4, z)
       b.rotation.y = yaw
       this.scene.add(b)
-      for (const o of [-5.4, 5.4]) this.phys.box(x, 3.5, z + o, 0.15, 3.5, 0.15)
+      const behind = x - Math.sin(yaw) * 0.2
+      for (const o of [-5.4, 5.4]) {
+        solid.cyl('#59646a', behind, 3.75, z + o, 0.16, 0.2, 7.5, 8)
+        solid.box('#8b9191', behind, 0.2, z + o, 0.8, 0.4, 0.8)
+        this.phys.box(behind, 3.75, z + o, 0.2, 3.75, 0.2)
+      }
+      for (const y of [5.9, 6.95]) solid.box('#59646a', behind, y, z, 0.16, 0.16, 10.8)
     }
+    const m = new THREE.Mesh(solid.geometry(), new THREE.MeshStandardNodeMaterial({ vertexColors: true }))
+    m.castShadow = m.receiveShadow = true
+    this.scene.add(m)
   }
 
   private pillar(solid: Batch, p: Spot, wide: boolean) {
@@ -560,6 +597,6 @@ export class Highway {
     if (dist2(at.x, at.z, p.x, p.z) < 110) return
     if (game.vehicles.some((v) => dist2(v.pos.x, v.pos.z, at.x, at.z) < 16)) return
     const pace = rand(17, 23)
-    this.runners.push(this.add(game, pick(TRAFFIC_MIX), s, Math.floor(Math.random() * 3), pace, 9, 14))
+    this.runners.push(this.add(game, pick(TRAFFIC_MIX.filter(fast)), s, Math.floor(Math.random() * 3), pace, 9, 14))
   }
 }

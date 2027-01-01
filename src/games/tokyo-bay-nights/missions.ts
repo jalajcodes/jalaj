@@ -189,6 +189,7 @@ export class Missions {
     const p = g.player
     const { loop, start } = g.highway
     if (!this.free || !g.ghost.load(rival, loop)) return false
+    p.halt()
     const S = loop.at(start, -4.1)
     if (p.car && (p.car.wrecked || p.car.sunk || p.car.health <= 0)) p.exit()
     this.clearLine(S.x, S.z)
@@ -617,7 +618,7 @@ export class Missions {
       this.tick()
       const got = g.drift.banked - from
       if (got >= 1200) return
-      this.objective = `Drift: ${got.toLocaleString('en')} of 1,200. Turn in and tap the handbrake`
+      this.objective = `Drift: ${got.toLocaleString('en')} of 1,200. Turn in and tap ${this.game.input.touch ? 'Drift' : 'the handbrake'}`
       this.targets = []
       yield
     }

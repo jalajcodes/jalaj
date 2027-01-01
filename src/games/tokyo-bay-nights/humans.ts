@@ -32,7 +32,13 @@ export interface Look {
   /** Which optional pieces to show, as PIECE bits. */
   wear: number
   sleeves?: boolean
+  shorts?: boolean
   size?: number
+  /** How broad they are for their height. */
+  build?: number
+  /** What they get out while walking. The umbrella only comes out in the rain. */
+  phone?: boolean
+  umbrella?: boolean
   cap?: boolean
 }
 const SKIN = ['#f0cba8', '#e2b48c', '#d9a57c', '#c68e63', '#8d5a3b']
@@ -45,17 +51,21 @@ export function randomLook(): Look {
   const hair = pick([PIECE.crop, PIECE.crop, PIECE.bob, PIECE.long, PIECE.crop | PIECE.tail])
   const office = chance(0.2)
   const skirt = hair !== PIECE.crop && chance(0.4)
-  const outer = office ? PIECE.tie : pick([0, 0, PIECE.jacket, PIECE.hood])
+  const outer = office ? PIECE.tie : pick([0, 0, PIECE.jacket, PIECE.jacket, PIECE.hood, PIECE.coat])
   return {
     skin: pick(SKIN),
     hair: pick(HAIR),
     top: office ? '#e9e8e2' : pick(TOP),
     legs: office ? pick(['#23272d', '#33373d']) : pick(LEGS),
     shoe: office ? '#1d1f21' : pick(['#e8e5dc', '#1d1f21', '#6a4731']),
-    accent: pick(['#a63a2c', '#27405a', '#c99a3a', '#1f6b73', '#3a3f43']),
+    accent: pick(['#a63a2c', '#27405a', '#c99a3a', '#1f6b73', '#3a3f43', '#7a6a55', '#59704f']),
     wear: hair | outer | (skirt ? PIECE.skirt : 0) | (chance(0.18) ? PIECE.glasses : 0) | (chance(0.2) ? PIECE.bag : 0),
     sleeves: outer !== 0 || chance(0.4),
+    shorts: outer === 0 && !skirt && chance(0.35),
     size: 0.93 + Math.random() * 0.12,
+    build: 0.93 + Math.random() * 0.2,
+    phone: chance(0.25),
+    umbrella: chance(0.75),
   }
 }
 export const COP_LOOK: Look = {
@@ -83,12 +93,20 @@ export const CREW_LOOK: Look = {
 export const MIKA: Look = {
   skin: SKIN[0],
   hair: '#1d1a19',
-  top: '#e0892b',
+  top: '#f1ece0',
   legs: '#26364a',
   shoe: '#c94f35',
-  accent: '#26364a',
+  accent: '#e0892b',
   wear: PIECE.crop | PIECE.tail | PIECE.jacket | PIECE.bag,
   sleeves: true,
+}
+
+/** Where a rider or driver puts themselves, in metres from the ground under the middle of the vehicle. */
+export interface Seat {
+  hip: [y: number, z: number]
+  hands: [x: number, y: number, z: number]
+  feet: [x: number, y: number, z: number]
+  lean: number
 }
 
 const TAU = Math.PI * 2
@@ -111,10 +129,18 @@ export class Human {
   health = 100
   dead = false
   downFor = 0
+  /** Reeling from a punch, from 1 to 0, and which way it pushed the body: left, then ahead. */
+  reel = 0
+  blow: [number, number] = [0, 0]
+  /** Punches taken since last standing steady. The third one floors them. */
+  private taken = 0
+  private steady = 0
   aimPitch = 0
   punch = 0
   armed = false
   hidden = false
+  /** Height of the expressway for someone left up there, as the ground is far below. */
+  deck = -99
   /** Off the ground, from 0 to 1, and how hard the last landing was. */
   air = 0
   land = 0
@@ -125,8 +151,27 @@ export class Human {
   /** Direction of travel relative to the body: left, then ahead. */
   drift: [number, number] = [0, 1]
   turn = 0
+  /** How hard they are speeding up to the left and ahead, which the body leans into. */
+  push: [number, number] = [0, 0]
+  /** 0 standing, 1 sitting on `seat`. */
+  sit = 0
+  seat: Seat | null = null
+  /** Carries the body along with a vehicle, in place of its own position. */
+  mount: THREE.Matrix4 | null = null
+  /** Rider's lean in a bend, and how far the left foot is down on the road. */
+  roll = 0
+  prop = 0
+  /** How far the nearer arm is stretched out to `handle`, given relative to the feet. */
+  grab = 0
+  handle = new THREE.Vector3()
+  helmet = false
+  holding: 'phone' | 'umbrella' | null = null
+  private raised = 0
+  private lastHeld: 'phone' | 'umbrella' | null = null
   fist = -1
   private lastYaw = 0
+  private lastX = 0
+  private lastZ = 0
   private lastPunch = 0
   /** The pose on screen, and the one being blended away from after a change. */
   shown = new Float32Array(BONES * 4)
@@ -135,13 +180,50 @@ export class Human {
   changed = -9
   constructor(public look: Look = randomLook()) {}
 
+  /** What the right hand is lifting, and how far up it is. */
+  get lifted() {
+    return { thing: this.raised > 0.05 ? this.lastHeld : null, k: this.raised }
+  }
+
+  /** Takes a punch travelling along `yaw`. */
+  punched(yaw: number) {
+    const down = this.downFor > 0
+    this.taken++
+    this.steady = 2.5
+    this.reel = 1
+    const a = yaw - this.yaw
+    this.blow = [Math.sin(a), Math.cos(a)]
+    const floored = this.dead || this.taken > 2
+    this.vel.set(Math.sin(yaw), 0, Math.cos(yaw)).multiplyScalar(floored ? 3 : 2.2)
+    if (floored) this.vel.y = 2
+    if (this.dead || down) return
+    if (floored) {
+      this.downFor = 1.4
+      this.taken = 0
+    }
+  }
+
   advance(dt: number) {
+    this.reel = Math.max(0, this.reel - dt * 1.8)
+    if ((this.steady -= dt) <= 0) this.taken = 0
     const flat = Math.hypot(this.vel.x, this.vel.z)
     const down = this.downFor > 0 || this.dead
     this.clock += dt
     this.gait = damp(this.gait, down ? 0 : flat, 12, dt)
     this.phase += (this.gait * dt * TAU) / stride(this.gait)
-    this.tilt = damp(this.tilt, down ? 1 : 0, 8, dt)
+    this.tilt = damp(this.tilt, down ? 1 : 0, down ? 8 : 4.5, dt)
+    if (!down && this.tilt < 0.01) this.tilt = 0
+    const ax = clamp((this.vel.x - this.lastX) / dt, -14, 14)
+    const az = clamp((this.vel.z - this.lastZ) / dt, -14, 14)
+    this.lastX = this.vel.x
+    this.lastZ = this.vel.z
+    const sy = Math.sin(this.yaw)
+    const cy = Math.cos(this.yaw)
+    this.push[0] = damp(this.push[0], down ? 0 : ax * cy - az * sy, 7, dt)
+    this.push[1] = damp(this.push[1], down ? 0 : ax * sy + az * cy, 7, dt)
+    if (this.holding) this.lastHeld = this.holding
+    const out = this.holding && this.pose === 'move' && !down && this.gait < 3.4
+    this.raised = damp(this.raised, out ? 1 : 0, 6, dt)
     if (this.punch > this.lastPunch) this.fist *= -1
     this.punch = this.lastPunch = Math.max(0, this.punch - dt * 3)
     if (this.air > 0.5 && !this.airborne) this.land = 1
@@ -222,6 +304,58 @@ function reach(side: number, x: number, y: number, z: number, out: number) {
   return qb
 }
 
+const inv = new THREE.Quaternion()
+const stand = JOINT.map(() => new THREE.Quaternion())
+const qc = new THREE.Quaternion()
+const grip = new THREE.Vector3()
+
+/** Turns a point given relative to the feet into one relative to the chest, for `reach`. */
+function toChest(p: THREE.Vector3, px: number, py: number, pz: number) {
+  p.x -= px
+  p.y -= py
+  p.z -= pz
+  p.applyQuaternion(inv.copy(Q[BONE.pelvis]).invert())
+  p.sub(OFFSET[BONE.belly]).applyQuaternion(inv.copy(Q[BONE.belly]).invert())
+  return p.sub(OFFSET[BONE.chest]).applyQuaternion(inv.copy(Q[BONE.chest]).invert())
+}
+
+/** Bends a leg so the ankle reaches a point, for hips that have moved to (px, py, pz). */
+function leg(side: number, x: number, y: number, z: number, foot: number, px: number, py: number, pz: number) {
+  const thigh = side > 0 ? BONE.legL : BONE.legR
+  hip.copy(OFFSET[thigh]).applyQuaternion(Q[BONE.pelvis])
+  const dx = x - hip.x - px
+  const dy = y - hip.y - py
+  const dz = z - hip.z - pz
+  const flat = Math.hypot(dy, dz)
+  const d = clamp(Math.hypot(dx, flat), 0.25, THIGH + SHIN - 0.002)
+  const swing = Math.atan2(dz, -dy) + corner(THIGH, d, SHIN)
+  const knee = Math.PI - corner(THIGH, SHIN, d)
+  qa.setFromEuler(e.set(-swing, 0, Math.atan2(dx, flat), 'ZXY'))
+  Q[thigh].copy(Q[BONE.pelvis]).invert().multiply(qa)
+  turnTo(Q[thigh + 1], knee)
+  turnTo(Q[thigh + 2], foot + swing - knee)
+}
+
+function seated(h: Human, seat: Seat) {
+  const [hy, hz] = seat.hip
+  const sway = Math.sin(h.clock * 1.7) * 0.008
+  turnTo(Q[BONE.pelvis], seat.lean * 0.45, 0, -h.roll * 0.1)
+  turnTo(Q[BONE.belly], seat.lean * 0.35 + sway, 0, -h.roll * 0.12)
+  turnTo(Q[BONE.chest], seat.lean * 0.2 - sway, 0, -h.roll * 0.08)
+  // The head stays closer to upright than the machine does.
+  turnTo(Q[BONE.head], -seat.lean * 0.8, clamp(h.roll, -0.6, 0.6) * 0.5, h.roll * 0.55)
+  for (const side of [1, -1]) {
+    const [fx, fy, fz] = seat.feet
+    const down = side > 0 ? h.prop : 0
+    leg(side, side * lerp(fx, 0.34, down), lerp(fy, 0.09, down), lerp(fz, hz + 0.12, down), 0.1 * (1 - down), 0, hy, hz)
+    const [x, y, z] = seat.hands
+    // The wrist stays behind and above the bar, so the fingers fold over it.
+    toChest(grip.set(side * x, y + 0.035, z - 0.085), 0, hy, hz)
+    reach(side, grip.x, grip.y, grip.z, 0.7)
+    turnTo(Q[(side > 0 ? BONE.armL : BONE.armR) + 2], 0.45)
+  }
+}
+
 function solve(h: Human) {
   const run = clamp((h.gait - 1.6) / 5.5, 0, 1)
   const go = Math.min(1, h.gait / 0.7) * (1 - h.air) * (1 - h.tilt)
@@ -234,31 +368,43 @@ function solve(h: Human) {
   const settle = Math.sin(h.clock * 0.45 + h.id) * idle
   const hurry = h.drift[1]
 
+  // Peaks as the fist lands, then eases off.
+  const jolt = Math.sin(Math.PI * h.reel ** 2.2) * (1 - h.tilt)
+  const back = h.blow[1] * jolt
+  const aside = -h.blow[0] * jolt
   const lean = aim ? 0.04 : (0.03 + run * 0.24) * go * hurry
-  const dip = 0.014 + go * (0.022 + run * 0.055) + Math.sin(h.land * Math.PI) * 0.17
+  const rising = h.downFor > 0 || h.dead ? 0 : Math.sin(Math.PI * clamp(h.tilt, 0, 1))
+  const dip = 0.014 + go * (0.022 + run * 0.055) + Math.sin(h.land * Math.PI) * 0.17 + rising * 0.34
   const bob = go * lerp(-0.016, 0.034, run) * Math.cos(h.phase * 2)
-  const px = settle * 0.018 - Math.sin(h.phase) * 0.018 * go * (1 - run)
+  const px = settle * 0.032 - Math.sin(h.phase) * 0.018 * go * (1 - run)
   const py = JOINT[0][1] - dip - bob
   turnTo(
     Q[BONE.pelvis],
-    lean * 0.55 + h.land * 0.16,
+    lean * 0.55 + h.land * 0.16 + h.push[1] * 0.011 + rising * 0.5,
     -beat * go * lerp(0.1, 0.2, run),
-    settle * 0.03 - h.turn * 0.028 * run - Math.sin(h.phase) * 0.035 * go,
+    settle * 0.055 - h.turn * 0.028 * run - h.push[0] * 0.01 - Math.sin(h.phase) * 0.035 * go,
   )
   const twist = h.punch > 0 ? -h.fist * Math.sin((1 - h.punch) * Math.PI) * 0.55 : 0
-  turnTo(Q[BONE.belly], lean * 0.3 + breath * 0.008, beat * go * lerp(0.08, 0.2, run) + twist * 0.4, 0)
+  turnTo(
+    Q[BONE.belly],
+    lean * 0.3 + breath * 0.008 + h.push[1] * 0.006 + back * 0.15,
+    beat * go * lerp(0.08, 0.2, run) + twist * 0.4,
+    aside * 0.2,
+  )
   turnTo(
     Q[BONE.chest],
-    lean * 0.15 - breath * 0.012 + h.land * 0.12,
-    beat * go * lerp(0.1, 0.24, run) + twist * 0.6,
-    -settle * 0.02,
+    lean * 0.15 - breath * 0.012 + h.land * 0.12 + back * 0.17,
+    beat * go * lerp(0.1, 0.24, run) + twist * 0.6 + jolt * 0.35,
+    -settle * 0.06 + aside * 0.2,
   )
+  const held = h.lifted
+  const reading = held.thing === 'phone' ? held.k : 0
   const glance = h.gaze || Math.sin(h.clock * 0.37 + h.id * 2) * Math.sin(h.clock * 0.23) * 0.5
   turnTo(
     Q[BONE.head],
-    -lean * 0.85 - (aim ? h.aimPitch * 0.7 : 0) - h.land * 0.15 + (swim ? -0.9 : 0),
-    (aim ? 0 : clamp(glance, -1, 1)) - beat * go * 0.12 - twist * 0.8,
-    0,
+    -lean * 0.85 - (aim ? h.aimPitch * 0.7 : 0) - h.land * 0.15 + (swim ? -0.9 : 0) + reading * 0.42 + back * 0.36,
+    (aim ? 0 : clamp(glance, -1, 1) * (1 - reading * 0.8)) - beat * go * 0.12 - twist * 0.8 + jolt * 0.6,
+    aside * 0.35,
   )
 
   const duty = lerp(0.6, 0.34, run)
@@ -299,18 +445,7 @@ function solve(h: Human) {
     z = lerp(z, side > 0 ? 0.2 : -0.2, h.air)
     foot = lerp(foot, 0.5, h.air)
 
-    hip.copy(OFFSET[thigh]).applyQuaternion(Q[BONE.pelvis])
-    const dx = x - hip.x - px
-    const dy = y - hip.y - py
-    const dz = z - hip.z
-    const flat = Math.hypot(dy, dz)
-    const d = clamp(Math.hypot(dx, flat), 0.25, THIGH + SHIN - 0.002)
-    const swing = Math.atan2(dz, -dy) + corner(THIGH, d, SHIN)
-    const knee = Math.PI - corner(THIGH, SHIN, d)
-    qa.setFromEuler(e.set(-swing, 0, Math.atan2(dx, flat), 'ZXY'))
-    Q[thigh].copy(Q[BONE.pelvis]).invert().multiply(qa)
-    turnTo(Q[thigh + 1], knee)
-    turnTo(Q[thigh + 2], foot + swing - knee)
+    leg(side, x, y, z, foot, px, py, 0)
   }
 
   const guard = h.punch > 0 && !aim && !swim
@@ -346,6 +481,11 @@ function solve(h: Human) {
       turnTo(Q[arm + 1], -0.75)
       continue
     }
+    if (jolt > 0.01) {
+      turnTo(Q[arm], -0.5 * jolt, 0, side * (0.07 + jolt * (side > 0 ? 0.75 : 0.5)))
+      turnTo(Q[arm + 1], -0.2 - jolt * 0.9)
+      continue
+    }
     const swing = -beat * side * go
     const hang = h.armed && side < 0 ? 0.5 : 0
     turnTo(
@@ -356,6 +496,24 @@ function solve(h: Human) {
     )
     turnTo(Q[arm + 1], -(0.2 + run * 1.3 + Math.max(0, swing) * 0.3 + h.air * 0.35 + hang * (1 - run)))
     turnTo(Q[arm + 2], 0, 0, -side * 0.06)
+    if (side < 0 && held.thing) {
+      for (let i = arm; i < arm + 3; i++) stand[i].copy(Q[i])
+      const phone = held.thing === 'phone'
+      const f = phone ? reach(side, -0.06, 0.1, 0.3, 0.6) : reach(side, -0.15, 0.03, 0.27, 0.5)
+      qc.copy(Q[BONE.pelvis]).multiply(Q[BONE.belly]).multiply(Q[BONE.chest])
+      Q[arm + 2].copy(qc.multiply(f)).invert()
+      Q[arm + 2].multiply(turnTo(qa, -Math.PI / 2 - (phone ? 0.5 : -0.06)))
+      for (let i = arm; i < arm + 3; i++) Q[i].copy(stand[i].slerp(Q[i], held.k))
+    }
+  }
+
+  if (h.grab > 0.01) {
+    const side = h.handle.x > 0 ? 1 : -1
+    const arm = side > 0 ? BONE.armL : BONE.armR
+    for (let i = arm; i < arm + 2; i++) stand[i].copy(Q[i])
+    toChest(grip.copy(h.handle), px, py, 0)
+    reach(side, grip.x, grip.y, grip.z, 0.5)
+    for (let i = arm; i < arm + 2; i++) Q[i].copy(stand[i].slerp(Q[i], h.grab))
   }
 
   if (h.tilt > 0.01) {
@@ -365,16 +523,32 @@ function solve(h: Human) {
     flop(BONE.belly, 0.04, (r(2) - 0.5) * 0.3, 0)
     for (const side of [1, -1]) {
       const arm = side > 0 ? BONE.armL : BONE.armR
-      const leg = side > 0 ? BONE.legL : BONE.legR
+      const thigh = side > 0 ? BONE.legL : BONE.legR
       flop(arm, 0.05, 0, side * (0.5 + r(3 + side) * 1.5))
       flop(arm + 1, -0.15, 0, side * r(6 + side) * 1)
       const bent = r(9 + side)
-      flop(leg, -bent * 0.65, 0, side * (0.1 + r(12 + side) * 0.3))
-      flop(leg + 1, bent * 1.2, 0, 0)
-      flop(leg + 2, 0.45, side * 0.4, 0)
+      flop(thigh, -bent * 0.65, 0, side * (0.1 + r(12 + side) * 0.3))
+      flop(thigh + 1, bent * 1.2, 0, 0)
+      flop(thigh + 2, 0.45, side * 0.4, 0)
     }
   }
-  return { px, py }
+  if (h.seat && h.sit > 0) {
+    Q.forEach((q, i) => stand[i].copy(q))
+    seated(h, h.seat)
+    Q.forEach((q, i) => q.copy(stand[i].slerp(q, h.sit)))
+    if (!h.mount) {
+      // Ducks under the door frame on the way through.
+      const duck = Math.sin(Math.PI * h.sit) * 0.45
+      Q[BONE.belly].multiply(turnTo(qa, duck))
+      Q[BONE.chest].multiply(turnTo(qa, duck))
+    }
+    return {
+      px: px * (1 - h.sit),
+      py: lerp(py, h.seat.hip[0], h.sit),
+      pz: h.seat.hip[1] * h.sit,
+    }
+  }
+  return { px, py, pz: 0 }
 }
 
 export class HumanRenderer {
@@ -408,7 +582,7 @@ export class HumanRenderer {
     mat.normalNode = normalize(
       transformNormalToView(varying(apply(vec4(normalLocal, 0)) as any, 'bodyNormal') as any),
     ) as any
-    mat.colorNode = varying(load(bind.w.add(PAL)).xyz, 'bodyColour') as any
+    mat.colorNode = varying(load(bind.w.add(PAL)).xyz.mul(attribute('shade', 'float')), 'bodyColour') as any
     const mesh = new THREE.Mesh(sculpt(coarse), mat)
     mesh.frustumCulled = false
     mesh.castShadow = mesh.receiveShadow = true
@@ -428,11 +602,13 @@ export class HumanRenderer {
       set(SLOT.top, L.top)
       set(SLOT.legs, L.legs)
       set(SLOT.shoe, L.shoe)
-      set(SLOT.fore, L.sleeves ? L.top : L.skin)
+      const over = L.wear & (PIECE.jacket | PIECE.coat)
+      set(SLOT.sleeve, over ? L.accent : L.top)
+      set(SLOT.fore, over ? L.accent : L.sleeves ? L.top : L.skin)
       set(SLOT.accent, L.accent)
       set(SLOT.dark, '#1a1c1f')
       set(SLOT.white, '#f1ece0')
-      set(SLOT.shin, L.wear & PIECE.skirt ? L.skin : L.legs)
+      set(SLOT.shin, L.wear & PIECE.skirt || L.shorts ? L.skin : L.legs)
       set(SLOT.lip, '#a85a4c')
       this.paint.set(L, c)
     }
@@ -456,8 +632,8 @@ export class HumanRenderer {
   }
 
   private one(h: Human, n: number) {
-    const { px, py } = solve(h)
-    const key = h.pose + (h.punch > 0)
+    const { px, py, pz } = solve(h)
+    const key = h.pose + (h.punch > 0) + (h.reel > 0) + !!h.mount
     if (h.key !== key) {
       if (h.key) {
         h.from.set(h.shown)
@@ -480,13 +656,14 @@ export class HumanRenderer {
     base.compose(
       v.lerpVectors(h.pos, h.prev, back).setY(v.y + h.tilt * 0.13 + (swim ? 0.25 : 0)),
       qa.setFromEuler(e),
-      at.set(size, size, size),
+      at.set(size * (h.look.build ?? 1), size, size * (h.look.build ?? 1)),
     )
+    if (h.mount) base.copy(h.mount)
     const o = n * WIDTH * 4
     const d = this.data
     for (let i = 0; i < BONES; i++) {
       v.copy(OFFSET[i])
-      if (i === 0) v.set(px, py, 0)
+      if (i === 0) v.set(px, py, pz)
       local.compose(v, Q[i], one)
       W[i].multiplyMatrices(PARENT[i] < 0 ? base : W[PARENT[i]], local)
       const m = W[i].elements
@@ -500,6 +677,13 @@ export class HumanRenderer {
       }
     }
     d.set(this.colours(h.look), o + PAL * 4)
-    d[o + (PAL + SLOTS) * 4] = h.look.wear | (h.armed && h.tilt < 0.5 ? PIECE.gun : 0)
+    const held = h.lifted.thing
+    const blink = h.dead || (h.clock + h.id * 1.7) % 3.9 < 0.13
+    d[o + (PAL + SLOTS) * 4] =
+      (h.helmet ? h.look.wear & ~(PIECE.cap | PIECE.crop | PIECE.bob | PIECE.glasses) : h.look.wear) |
+      (h.armed && h.tilt < 0.5 && !h.mount ? PIECE.gun : 0) |
+      (blink ? PIECE.lids : 0) |
+      (h.helmet ? PIECE.helmet : 0) |
+      (held ? PIECE[held] : 0)
   }
 }

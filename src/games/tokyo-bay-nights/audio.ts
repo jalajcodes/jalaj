@@ -1,5 +1,6 @@
 import type { Vector3 } from 'three/webgpu'
 import { clamp, seeded } from './core'
+import { EngineVoice } from './engine'
 
 const hz = (n: number) => 440 * 2 ** ((n - 69) / 12)
 export const STATIONS = ['Radio off', 'Bayline FM 84.5', 'Drift Frequency', 'Quiet Pier']
@@ -12,7 +13,7 @@ export class AudioEngine {
   private master!: GainNode
   private music!: GainNode
   private noise!: AudioBuffer
-  private eng?: { a: OscillatorNode; b: OscillatorNode; f: BiquadFilterNode; g: GainNode }
+  private eng?: EngineVoice
   private skid?: GainNode
   private siren?: { o: OscillatorNode; g: GainNode }
   private sea?: GainNode
@@ -43,20 +44,7 @@ export class AudioEngine {
     const d = this.noise.getChannelData(0)
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
 
-    const f = c.createBiquadFilter()
-    f.type = 'lowpass'
-    const g = c.createGain()
-    g.gain.value = 0
-    const a = c.createOscillator()
-    a.type = 'sawtooth'
-    const b = c.createOscillator()
-    b.type = 'square'
-    a.connect(f)
-    b.connect(f)
-    f.connect(g).connect(this.master)
-    a.start()
-    b.start()
-    this.eng = { a, b, f, g }
+    this.eng = new EngineVoice(c, this.master, this.noise, (loud) => this.burst(5200, 0.28, 0.08 * loud, 'bandpass'))
     this.skid = this.loop(1500, 2.5)
     this.sea = this.loop(420, 0.4)
     this.rain = this.loop(5200, 0.3)
@@ -166,10 +154,15 @@ export class AudioEngine {
   thud(p: Vector3) {
     this.burst(500, 0.14, 0.5 * this.near(p))
   }
-  horn(p: Vector3) {
+  door(p: Vector3, opening: boolean) {
+    this.burst(opening ? 1500 : 320, opening ? 0.05 : 0.12, (opening ? 0.18 : 0.42) * this.near(p))
+  }
+  /** Two notes, lower for a heavier vehicle. A bike has just the one. */
+  horn(p: Vector3, mass: number) {
     const k = 0.13 * this.near(p, 70)
-    this.tone(415, 0.38, k, 'square', 0, undefined, 1, 0.02)
-    this.tone(523, 0.38, k, 'square', 0, undefined, 1, 0.02)
+    const f = 415 * clamp((1300 / mass) ** 0.55, 0.7, 1.7)
+    this.tone(f, 0.38, k, 'square', 0, undefined, 1, 0.02)
+    if (mass > 400) this.tone(f * 1.26, 0.38, k, 'square', 0, undefined, 1, 0.02)
   }
   bell(x: number, z: number) {
     const k = clamp(1 - Math.hypot(x - this.ear.x, z - this.ear.z) / 75, 0, 1)
@@ -194,7 +187,7 @@ export class AudioEngine {
   update(
     x: number,
     z: number,
-    car: { speed: number; throttle: number; top: number; slip: number; heavy: boolean } | null,
+    car: { id: string; speed: number; throttle: number; top: number; slip: number } | null,
     sirenAt: number,
     shore: number,
     rain: number,
@@ -206,19 +199,10 @@ export class AudioEngine {
     const t = c.currentTime
     const set = (p: AudioParam, v: number, k = 0.06) => p.setTargetAtTime(v, t, k)
     if (car) {
-      const v = Math.abs(car.speed) / car.top
-      const gears = [0, 0.14, 0.3, 0.5, 0.74, 1.2]
-      let i = 0
-      while (v > gears[i + 1] && i < 4) i++
-      const rpm = 0.25 + 0.75 * clamp((v - gears[i] * 0.72) / (gears[i + 1] - gears[i] * 0.72), 0, 1)
-      const f = (car.heavy ? 46 : 58) + rpm * (car.heavy ? 90 : 150)
-      set(this.eng.a.frequency, f)
-      set(this.eng.b.frequency, f * 0.502)
-      set(this.eng.f.frequency, 220 + rpm * 900 + Math.abs(car.throttle) * 700)
-      set(this.eng.g.gain, 0.05 + Math.abs(car.throttle) * 0.055)
+      this.eng.set(car.id, Math.abs(car.speed) / car.top, car.throttle)
       set(this.skid!.gain, car.slip * 0.24)
     } else {
-      set(this.eng.g.gain, 0)
+      this.eng.off()
       set(this.skid!.gain, 0)
     }
     set(this.sea!.gain, shore * (0.05 + 0.03 * Math.sin(t * 0.7)), 0.3)

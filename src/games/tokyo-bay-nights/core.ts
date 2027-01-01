@@ -76,6 +76,13 @@ export class Physics {
     return this.world.createCollider(d)
   }
 
+  /** Solid, but too thin to hide behind: lines of sight and the camera ignore it. */
+  pole(x: number, y: number, z: number, hx: number, hy: number, hz: number, yaw = 0) {
+    const c = this.box(x, y, z, hx, hy, hz, yaw)
+    c.setCollisionGroups(groups(LAYER.PROP, 0xffff))
+    return c
+  }
+
   cast(
     ox: number,
     oy: number,

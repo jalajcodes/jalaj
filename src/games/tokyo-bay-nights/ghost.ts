@@ -3,7 +3,7 @@ import { mix, normalView, positionViewDirection, uniform } from 'three/tsl'
 import { STEP, clamp } from './core'
 import type { Path } from './highway'
 import { FIELDS, GAP, unpack } from './tape'
-import { SPECS, geometry, type Spec } from './vehicle'
+import { SPECS, geometry, wheelSpots, type Spec } from './vehicle'
 
 /** A recorded lap to race against. */
 export interface Rival {
@@ -42,7 +42,7 @@ export class Ghost {
       this.group.add(m)
       return m
     }
-    this.body = [add(), add(), add(), add()]
+    this.body = [add(), add(), add(), add(), add()]
     this.wheels = [add(), add(), add(), add()]
     this.wear(SPECS.coupe)
     this.group.visible = false
@@ -51,10 +51,16 @@ export class Ghost {
 
   private wear(s: Spec) {
     const g = geometry(s)
-    ;[g.paint, g.trim, g.head, g.tail].forEach((part, i) => (this.body[i].geometry = part))
+    ;[g.paint, g.trim, g.head, g.tail, g.fork].forEach((part, i) => {
+      this.body[i].visible = !!part
+      if (part) this.body[i].geometry = part
+    })
+    const spots = wheelSpots(s)
     this.wheels.forEach((w, i) => {
+      w.visible = i < spots.length
+      if (!w.visible) return
       w.geometry = g.wheel
-      w.position.set((i % 2 ? 1 : -1) * (s.W / 2 - 0.14), s.r, (i < 2 ? 1 : -1) * (s.base / 2))
+      w.position.set(spots[i].x, s.r, spots[i].z)
       w.rotation.set(0, 0, 0)
     })
     this.radius = s.r

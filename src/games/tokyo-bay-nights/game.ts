@@ -8,7 +8,7 @@ import { Ghost, type Rival } from './ghost'
 import { Highway } from './highway'
 import type { Hud } from './hud'
 import { Batch } from './geo'
-import { Human, HumanRenderer } from './humans'
+import { Human, HumanRenderer, randomLook } from './humans'
 import type { Frame, Input } from './input'
 import { Missions } from './missions'
 import { Fighter, Pedestrians } from './people'
@@ -105,6 +105,8 @@ export class Game {
   onGarage = () => {}
   /** Called when a Bay Loop race starts, and when its lap is finished. */
   onRace = () => {}
+  /** The key that the hint on screen stands for. On a phone the hint itself is the button. */
+  offer = ''
   onLap = (_: Lap, _rival?: Rival) => {}
   time = 0
   /** True while a fade, arrest or hospital scene is running, when nothing can hurt or chase the player. */
@@ -150,6 +152,9 @@ export class Game {
     this.load()
     this.daruma()
     this.deliver(-192, 214, Math.PI * 0.5)
+    this.addVehicle(SPECS.naked, -188, 0.2, 210.5, Math.PI * 0.5, '#1f5f8b').pinned = true
+    // Made now so that their shaders are ready before the first door opens in play.
+    for (const side of [-1, 1]) this.mine!.openDoor(side, 0)
     this.traffic.seed()
     this.peds.seed()
     this.hud.bind(this)
@@ -280,12 +285,17 @@ export class Game {
   fire(from: THREE.Vector3, dir: THREE.Vector3, by: Human, damage: number) {
     const mine = by === this.player.human
     const r = this.probe(from, dir, by)
+    const rider = r.vehicle?.rider
     this.fx.tracer(from, r.point, !!r.human)
     if (r.human) this.fx.blood(r.point, dir, groundY(r.point.x, r.point.z))
     this.audio.shot(from)
     if (r.human) {
       if (r.human === this.player.human) this.player.hurt(damage)
       else if (mine) this.damageHuman(r.human, damage, true)
+    } else if (r.vehicle && rider && r.point.y > r.vehicle.pos.y + 0.75) {
+      this.fx.blood(r.point, dir, r.vehicle.pos.y)
+      this.unseat(r.vehicle, 7)
+      if (mine) this.police.crime(0.35, 1)
     } else if (r.vehicle) {
       r.vehicle.health -= damage * 0.35
       if (mine) r.vehicle.age = Math.max(r.vehicle.age, 1)
@@ -364,10 +374,10 @@ export class Game {
   private use() {
     const p = this.player
     if (p.car) {
-      if (Math.abs(p.car.speed) < 25) p.exit()
+      if (Math.abs(p.car.speed) < 25) p.leave()
       return
     }
-    if (p.human.downFor > 0 || p.human.dead || p.riding) return
+    if (p.move || p.human.downFor > 0 || p.human.dead || p.riding) return
     let best: Vehicle | null = null
     let bd = 3.6
     for (const v of this.vehicles) {
@@ -381,20 +391,59 @@ export class Game {
     }
     if (!best) return
     const v = best
-    const locals = v.driver === 'ai'
-    if (locals) {
+    if (v.driver === 'ai') {
       if (v.siren || v.spec.id === 'police') return
-      const h = this.peds.eject(v.pos.x + v.left.x * 1.9, v.pos.z + v.left.z * 1.9)
-      h.vel.set(v.left.x * 2, 2, v.left.z * 2)
-      this.peds.scare(v.pos.x, v.pos.z, 20)
-      this.police.crime(0.45)
-    } else if (v.spec.id === 'police') this.police.crime(0.5, 2)
+      v.taken = true
+    }
     if (v.parkingId >= 0) {
       this.parked.delete(v.parkingId)
       v.parkingId = -1
     }
-    p.enter(v)
+    p.climb(v)
+  }
+
+  /** The moment the player has the door open: whoever was driving comes out. */
+  claim(v: Vehicle, side: number) {
+    if (v.taken) {
+      v.taken = false
+      const rider = v.rider
+      v.rider = null
+      const h = this.peds.eject(v.pos.x + v.left.x * side * 1.9, v.pos.z + v.left.z * side * 1.9, v.pos.y, rider?.look)
+      h.vel.set(v.left.x * side * 2, 2, v.left.z * side * 2)
+      h.yaw = v.yaw
+      this.peds.scare(v.pos.x, v.pos.z, 20)
+      this.police.crime(0.45)
+    } else if (v.spec.id === 'police') this.police.crime(0.5, 2)
     this.hud.toast(v.spec.name, STATIONS[this.audio.station], 2.2)
+  }
+
+  /** Throws whoever is riding a bike off it. */
+  private unseat(v: Vehicle, hard: number) {
+    if (v === this.player.car) return this.player.thrown(hard)
+    if (!v.rider) return
+    const look = v.rider.look
+    v.rider = null
+    v.driver = 'none'
+    v.taken = v.siren = false
+    v.fallen = true
+    const h = this.peds.eject(v.pos.x, v.pos.z, v.pos.y, look)
+    h.pos.y = v.pos.y + 0.8
+    h.yaw = v.yaw
+    h.vel.copy(v.lastVel).multiplyScalar(0.5).y = 3 + hard * 0.12
+    h.downFor = 1.8
+    this.damageHuman(h, hard * 3, false)
+  }
+
+  /** Gives every bike in traffic somebody to ride it. */
+  private riders() {
+    for (const v of this.vehicles) {
+      if (!v.spec.bike || v === this.player.car) continue
+      const ridden = v.driver === 'ai' || v.taken
+      if (ridden && !v.rider) {
+        v.rider = new Human(randomLook())
+        v.carry(v.rider, true)
+      } else if (!ridden) v.rider = null
+    }
   }
 
   /** The player is out of the fight: fade, move to the hospital or police station, and charge for it. */
@@ -410,6 +459,7 @@ export class Game {
       why === 'hurt' ? 'Port Hospital sends its bill: ¥100' : 'The fine is ¥150, and they kept your ammo',
     )
     setTimeout(() => {
+      p.halt()
       if (p.car) p.exit()
       p.alight()
       this.police.clear()
@@ -535,26 +585,25 @@ export class Game {
         if (near && hard > 5 && v.lastVel.length() > near.lastVel.length()) this.police.crime(near.siren ? 0.4 : 0.14)
       }
     }
+    if (v.spec.bike && v.impact > 8) this.unseat(v, v.impact)
     const v2 = v.vel.x ** 2 + v.vel.z ** 2
+    const s = v2 > 0.25 ? this.city.smash(v) : null
+    if (s) {
+      const heavy = s.kind === 'lamp' || s.kind === 'vending'
+      this.audio.crash(v.pos, s.kind === 'lamp' ? 9 : 4)
+      this.fx.sparks(s.x, v.pos.y + 1, s.z, 8, s.kind === 'vending' ? '#7fe3ff' : '#ffb04a')
+      if (s.kind === 'vending' && mine) this.drop('cash', s.x, s.z, 25)
+      if (heavy) {
+        const k = v.spec.bike ? 0.6 : 0.88
+        v.body.setLinvel({ x: v.vel.x * k, y: v.vel.y, z: v.vel.z * k }, true)
+        if (v.spec.bike && v2 > 64) this.unseat(v, Math.sqrt(v2) * 0.6)
+      }
+    }
     if (v2 > 12) {
       const speed = Math.sqrt(v2)
-      const s = this.city.smash(
-        v.pos.x + v.fwd.x * v.spec.L * 0.32 * Math.sign(v.speed),
-        v.pos.y,
-        v.pos.z + v.fwd.z * v.spec.L * 0.32 * Math.sign(v.speed),
-        v.vel.x,
-        v.vel.z,
-        v.spec.W * 0.6,
-      )
-      if (s) {
-        this.audio.crash(v.pos, s.kind === 'lamp' ? 9 : 4)
-        this.fx.sparks(s.x, 1, s.z, 8, s.kind === 'vending' ? '#7fe3ff' : '#ffb04a')
-        if (s.kind === 'vending' && mine) this.drop('cash', s.x, s.z, 25)
-        if (s.kind === 'lamp') v.body.setLinvel({ x: v.vel.x * 0.88, y: v.vel.y, z: v.vel.z * 0.88 }, true)
-      }
       const rel = new THREE.Vector3()
       for (const h of this.humans) {
-        if (h.hidden || h.dead || h.downFor > 0.4) continue
+        if (h.hidden || h.dead || h.downFor > 0.4 || h.mount || h.sit > 0) continue
         if (Math.abs(h.pos.x - v.pos.x) > 5 || Math.abs(h.pos.z - v.pos.z) > 5) continue
         v.local(h.pos, rel)
         if (
@@ -578,7 +627,7 @@ export class Game {
       }
     }
     if (v.slip > 0.35 && v.grounded > 2 && v2 > 9) {
-      for (const s of [-1, 1]) {
+      for (const s of v.spec.bike ? [0] : [-1, 1]) {
         const x = v.pos.x - v.fwd.x * v.spec.base * 0.5 + v.left.x * s * v.spec.W * 0.42
         const z = v.pos.z - v.fwd.z * v.spec.base * 0.5 + v.left.z * s * v.spec.W * 0.42
         this.fx.skidMark(x, v.pos.y + 0.045, z, Math.atan2(v.vel.x, v.vel.z), Math.max(0.3, Math.sqrt(v2) * STEP * 1.6))
@@ -744,6 +793,7 @@ export class Game {
       s.remove()
       return false
     })
+    this.riders()
     for (const v of this.vehicles) v.step()
     for (const v of [...this.vehicles]) this.carEffects(v)
     this.parking()
@@ -752,15 +802,16 @@ export class Game {
 
   update(dt: number) {
     this.time += dt
-    const f = this.input.read(dt)
     const p = this.player
+    this.input.drive(!!p.car && !this.demo)
+    const f = this.input.read(dt)
     this.farePrompt = ''
     if (!this.demo) {
       p.look(f, dt)
       if (!this.busy) {
         if (this.input.tapped('KeyF')) this.use()
         if (this.input.tapped('KeyR') && p.car) this.hud.toast(this.audio.cycle(), '', 1.8)
-        if (this.input.tapped('KeyH') && p.car) this.audio.horn(p.pos)
+        if (this.input.tapped('KeyH') && p.car) this.audio.horn(p.pos, p.car.spec.mass)
         for (let i = 0; i < 3; i++) if (this.input.tapped(`Digit${i + 1}`)) p.weapon = i
         const d = this.input.tapped('WheelDown') ? 1 : this.input.tapped('WheelUp') ? -1 : 0
         if (d)
@@ -768,7 +819,7 @@ export class Game {
           while (p.weapon && !p.ammo[p.weapon])
         this.shops()
         this.missions.input()
-        if (!this.farePrompt && !p.car && !this.missions.prompt) {
+        if (!this.farePrompt && !p.car && !p.move && !this.missions.prompt) {
           const near = this.vehicles.find(
             (v) =>
               !v.wrecked &&
@@ -777,7 +828,7 @@ export class Game {
               Math.abs(v.pos.y - p.pos.y) < 2.5 &&
               dist2(v.pos.x, v.pos.z, p.pos.x, p.pos.z) < 3.4,
           )
-          if (near && !p.riding) this.farePrompt = `<b>F</b> Drive the ${near.spec.name}`
+          if (near && !p.riding) this.farePrompt = `<b>F</b> ${near.spec.bike ? 'Ride' : 'Drive'} the ${near.spec.name}`
         }
       }
     }
@@ -787,7 +838,13 @@ export class Game {
       this.fixed(f)
     }
     const alpha = this.acc / STEP
-    for (const v of this.vehicles) v.render(alpha, this.time, this.camera.position)
+    for (const v of this.vehicles) {
+      v.render(alpha, this.time, this.camera.position)
+      if (v.slammed) {
+        v.slammed = false
+        this.audio.door(v.pos, false)
+      }
+    }
     this.rail.render(alpha, this.time, dt)
     Vehicle.wet = this.env.wet
     this.traffic.target = p.pos.y > 5 ? 14 : 28
@@ -803,7 +860,9 @@ export class Game {
     this.city.update(dt)
     this.fx.update(dt)
     this.env.update(dt, this.demo ? new THREE.Vector3() : p.pos, this.camera)
-    this.people.draw(this.humans, this.camera.position, alpha)
+    if (p.car?.spec.bike) p.car.settle(p.human)
+    const riders = this.vehicles.flatMap((v) => v.rider ?? [])
+    this.people.draw([...this.humans, ...riders], this.camera.position, alpha)
 
     const car = p.car
     const n = this.env.night
@@ -823,14 +882,25 @@ export class Game {
       p.pos.x,
       p.pos.z,
       car && !this.demo
-        ? { speed: car.speed, throttle: car.throttle, top: car.spec.top, slip: car.slip, heavy: car.spec.id === 'van' }
+        ? {
+            id: car.spec.id,
+            speed: car.speed,
+            throttle: car.throttle,
+            top: car.spec.top,
+            slip: car.slip,
+          }
         : null,
       this.demo ? 0 : siren,
       Math.min(1, Math.max(0, 1 + edge / 120)),
       this.env.rain,
     )
     if (!this.demo) {
-      this.hud.update(dt, this.missions.prompt || this.farePrompt)
+      const prompt = this.missions.prompt || this.farePrompt
+      const key = prompt.match(/^<b>(\w)<\/b> /)
+      const offer = key ? `Key${key[1]}` : ''
+      if (offer !== this.offer) document.getElementById('prompt')!.classList.toggle('tap', !!offer)
+      this.offer = offer
+      this.hud.update(dt, this.input.touch && key ? prompt.slice(key[0].length) : prompt)
       if ((this.saveTimer += dt) > 15) {
         this.saveTimer = 0
         this.save()

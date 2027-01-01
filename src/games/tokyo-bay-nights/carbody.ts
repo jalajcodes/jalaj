@@ -43,6 +43,20 @@ export interface CarGeo {
   wheel: THREE.BufferGeometry
   /** Plain wheel for cars too far away to show spokes. */
   wheelFar: THREE.BufferGeometry
+  /** Motorbikes only: everything that turns with the front wheel. */
+  fork?: THREE.BufferGeometry
+  doors?: Doors
+}
+
+/** Front doors, built around their hinges. They are only drawn while somebody is getting in or out. */
+export interface Doors {
+  /** Left door first. */
+  sides: { paint: THREE.BufferGeometry; trim: THREE.BufferGeometry; hinge: P3 }[]
+  /** The dark opening behind a door. */
+  gaps: THREE.BufferGeometry[]
+  /** How far along the car the door's free edge is. */
+  rear: number
+  handle: number
 }
 
 /** Triangles from a grid of points, all turned to face away from the middle of the car. */
@@ -501,7 +515,81 @@ export function carBody(s: Spec): CarGeo {
   for (const side of [-1, 1])
     far.add(new THREE.CircleGeometry(s.r * 0.62, 10).rotateY((side * Math.PI) / 2), '#7d8485', side * 0.112)
 
-  const out = {
+  /** A curved panel with some thickness, from rows of points running up its outer face. */
+  const slab = (rows: P3[][], thick: number, side: number) => {
+    const loop = rows.map((r) => {
+      const inner = [...r].reverse().map(([x, y, z]): P3 => [x - side * thick, y, z])
+      return [...r, ...inner, r[0]]
+    })
+    const flat = (r: P3[]) => {
+      const n = r.length
+      const mid = [0, 1, 2].map((k) => r.reduce((t, p) => t + p[k], 0) / n) as P3
+      return r.map(() => mid)
+    }
+    const all = [flat(loop[0]), ...loop, flat(loop[loop.length - 1])]
+    return sheet(all, [all[0][0][0], (rows[0][0][1] + rows[0][rows[0].length - 1][1]) / 2, 0])
+  }
+  const doorRear = sporty || boxy ? doorBack : doors
+  const cells = 10
+  const along2 = (i: number, inset = 0) => lerp(doorRear + inset, doorFront - inset, i / cells)
+  const paneX = (z: number, y: number) => wide * (1 - s.taper * clamp((y - belt(z)) / (roof - belt(z)), 0, 1)) + 0.008
+  const paneTop = (z: number) => Math.max(belt(z) + 0.015, lid(z) - 0.06)
+  const doorSet: Doors = {
+    rear: doorRear,
+    handle: belt(doorRear + 0.2) - 0.13,
+    gaps: [1, -1].map((side) => {
+      const b = new Batch()
+      const low = Array.from({ length: cells + 1 }, (_, i) => {
+        const z = along2(i)
+        return Array.from({ length: 6 }, (_, k): P3 => {
+          const y = lerp(SILL + 0.07, belt(z) - 0.02, k / 5)
+          return [side * (sideX(z, y) + 0.009), y, z]
+        })
+      })
+      const high = Array.from({ length: cells + 1 }, (_, i) => {
+        const z = along2(i, 0.05)
+        return [belt(z) - 0.03, lerp(belt(z), paneTop(z), 0.5), paneTop(z)].map((y): P3 => [side * paneX(z, y), y, z])
+      })
+      return b
+        .add(sheet(low, [0, 0.5, 0]), '#050607')
+        .add(sheet(high, [0, 0.8, 0]), '#050607')
+        .geometry()
+    }),
+    sides: [1, -1].map((side) => {
+      const hinge: P3 = [side * (sideX(doorFront, 0.6) - 0.01), 0, doorFront]
+      const p = new Batch()
+      const t = new Batch()
+      const rows = Array.from({ length: cells + 1 }, (_, i) => {
+        const z = along2(i)
+        return Array.from({ length: 8 }, (_, k): P3 => {
+          const y = lerp(SILL + 0.07, belt(z) - 0.015, k / 7)
+          return [side * (sideX(z, y) + 0.012), y, z]
+        })
+      })
+      p.add(slab(rows, 0.06, side), '#fff')
+      const lining = rows.map((r) => r.slice(1, -1).map(([x, y, z]): P3 => [x - side * 0.066, y, z]))
+      t.add(slab(lining, 0.02, side), '#2a2f31')
+      const pane = Array.from({ length: cells + 1 }, (_, i) => {
+        const z = along2(i, 0.05)
+        return [0, 0.5, 1].map((k): P3 => {
+          const y = lerp(belt(z) - 0.03, paneTop(z), k)
+          return [side * (paneX(z, y) + 0.004), y, z]
+        })
+      })
+      t.add(slab(pane, 0.02, side), GLASS)
+      const hz = doorRear + 0.2
+      t.box(sporty ? DARK : CHROME, side * (sideX(hz, belt(hz) - 0.13) + 0.024), belt(hz) - 0.135, hz, 0.02, 0.03, 0.18)
+      return {
+        hinge,
+        paint: p.geometry().translate(-hinge[0], 0, -hinge[2]),
+        trim: t.geometry().translate(-hinge[0], 0, -hinge[2]),
+      }
+    }),
+  }
+  for (const d of doorSet.sides) d.paint.deleteAttribute('color')
+
+  const out: CarGeo = {
+    doors: doorSet,
     paint: paint.geometry(),
     trim: trim.geometry(),
     head: head.geometry(),

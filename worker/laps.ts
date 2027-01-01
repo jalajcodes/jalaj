@@ -28,6 +28,9 @@ const CARS = [
   'Hakobi van',
   'Minato taxi',
   'Patrol car',
+  'Koma 50',
+  'Tombo 400',
+  'Raiden RR',
 ]
 
 let ready: Promise<unknown> | null = null

@@ -27,12 +27,15 @@ const MORE_KEYS = [
   ['H', 'Horn'],
 ]
 const TOUCH = [
-  ['Left stick', 'Move, steer'],
-  ['Drag the view', 'Look around'],
-  ['Car', 'Get in, get out'],
-  ['Use', 'Jobs, shops'],
-  ['Jump', 'Jump, handbrake'],
-  ['Fire', 'Punch or shoot'],
+  ['Stick', 'Move, steer'],
+  ['Drag the view', 'Turn the camera'],
+  ['Green pedal', 'Accelerate'],
+  ['Wide pedal', 'Brake, reverse'],
+  ['Drift', 'Handbrake'],
+  ['Car, Exit', 'Get in, get out'],
+  ['Yellow button', 'Jobs, shops, vehicles'],
+  ['Fire', 'Fire, slide to aim'],
+  ['Weapon name', 'Next weapon'],
 ]
 ---
 
@@ -111,14 +114,14 @@ const TOUCH = [
           <b id="lock-hp"></b>
         </i>
       </div>
+      <div id="toast">
+        <b id="toast-t"></b>
+        <span id="toast-p"></span>
+      </div>
       <p id="prompt"></p>
       <div id="drift">
         <b id="drift-n"></b>
         <span>drift</span>
-      </div>
-      <div id="toast">
-        <b id="toast-t"></b>
-        <span id="toast-p"></span>
       </div>
       <div id="banner">
         <h2 id="banner-t"></h2>
@@ -129,18 +132,32 @@ const TOUCH = [
         <p id="scene-p"></p>
       </div>
       <div id="touch">
-        <div data-stick>
+        <div data-stick class="stick">
           <i></i>
         </div>
-        <div class="pad">
+        <div class="pad foot">
           <button data-key="KeyF">Car</button>
-          <button data-key="KeyE">Use</button>
-          <button data-key="Space">
-            Jump
-            <br />
-            Brake
-          </button>
+          <button data-key="Space">Jump</button>
           <button data-key="Fire">Fire</button>
+        </div>
+        <div class="pad road">
+          <button data-key="KeyF">Exit</button>
+          <button data-key="Space">Drift</button>
+        </div>
+        <div class="pedals">
+          <button data-key="KeyS" aria-label="Brake, reverse">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <path d="M24 4v12" />
+              <rect x="5" y="16" width="38" height="25" rx="6" />
+              <path d="M14 23v11M24 23v11M34 23v11" />
+            </svg>
+          </button>
+          <button data-key="KeyW" aria-label="Accelerate">
+            <svg viewBox="0 0 48 48" aria-hidden="true">
+              <rect x="14" y="3" width="20" height="42" rx="6" />
+              <path d="M20 12h8M20 20h8M20 28h8M20 36h8" />
+            </svg>
+          </button>
         </div>
         <button id="t-pause">Pause</button>
       </div>
@@ -736,6 +753,7 @@ const TOUCH = [
   #prompt b {
     display: inline-block;
     min-width: 26px;
+    padding: 0 6px;
     margin-right: 6px;
     background: var(--amber);
     color: #1c1405;
@@ -1148,14 +1166,18 @@ const TOUCH = [
   .touch .keys {
     display: none;
   }
+  @media (hover: none) and (pointer: coarse) {
+    .keys {
+      display: none;
+    }
+  }
   #touch > * {
     position: absolute;
     pointer-events: auto;
     touch-action: none;
   }
-  [data-stick] {
+  .stick {
     bottom: 18px;
-    left: 24px;
     display: grid;
     width: 124px;
     height: 124px;
@@ -1163,22 +1185,69 @@ const TOUCH = [
     background: #0d1c2280;
     place-items: center;
   }
-  [data-stick] i {
+  .stick > * {
+    grid-area: 1 / 1;
+  }
+  .stick i {
     width: 54px;
     height: 54px;
     border-radius: 50%;
     background: #fff6e3b3;
   }
+  [data-stick] {
+    left: 20px;
+  }
   .pad {
     right: 18px;
     bottom: 18px;
     display: grid;
-    grid-template-columns: 60px 60px;
+    grid-template-columns: 57px 57px;
     gap: 10px;
   }
+  .pedals {
+    right: 18px;
+    bottom: 18px;
+    display: none;
+    gap: 10px;
+  }
+  #touch .pedals button {
+    width: 68px;
+    height: 100px;
+    border-radius: 18px;
+    font-size: 15px;
+  }
+  .pedals svg {
+    display: block;
+    width: 44px;
+    margin: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+  #touch .pedals button:last-child {
+    background: #1d6b4acc;
+  }
+  .driving .pedals {
+    display: flex;
+  }
+  .pad.foot [data-key='KeyF'] {
+    grid-column: 2;
+  }
+  .driving .pad.foot,
+  .pad.road {
+    display: none;
+  }
+  .driving .pad.road {
+    right: 18px;
+    bottom: 128px;
+    display: flex;
+    gap: 8px;
+  }
   #touch button {
-    min-width: 60px;
-    min-height: 60px;
+    min-width: 57px;
+    min-height: 57px;
     border-radius: 50%;
     background: #0d1c2299;
     font-size: 14px;
@@ -1227,9 +1296,19 @@ const TOUCH = [
     font-size: 24px;
     line-height: 24px;
   }
+  #touch button:active {
+    background: #fff6e366;
+  }
   .touch .br {
     right: 18px;
-    bottom: 158px;
+    bottom: 154px;
+  }
+  .touch.driving .br {
+    bottom: 192px;
+  }
+  .touch #weapon {
+    pointer-events: auto;
+    touch-action: none;
   }
   .touch #kmh {
     font-size: 30px;
@@ -1257,12 +1336,22 @@ const TOUCH = [
     font-size: 32px;
   }
   .touch #prompt {
-    bottom: 84px;
+    bottom: 92px;
     width: max-content;
-    max-width: calc(100vw - 320px);
+    max-width: calc(100vw - 340px);
     font-size: 14px;
     text-align: center;
     white-space: normal;
+  }
+  .touch #prompt.tap.on {
+    padding: 12px 22px;
+    border-radius: 999px;
+    background: var(--amber);
+    color: #1c1405;
+    font-weight: 700;
+    text-shadow: none;
+    pointer-events: auto;
+    touch-action: none;
   }
   .touch #banner {
     max-width: calc(100vw - 160px);
@@ -1286,14 +1375,38 @@ const TOUCH = [
       transform: none;
     }
     .touch #prompt {
-      bottom: 214px;
+      bottom: 240px;
       max-width: 88vw;
+    }
+    .touch.driving #prompt {
+      bottom: 270px;
     }
     .touch #banner {
       max-width: 90vw;
     }
   }
+  @media (orientation: portrait) and (max-height: 620px) {
+    .touch #toast {
+      top: 228px;
+    }
+    .touch #prompt {
+      bottom: 188px;
+    }
+    .touch.driving #prompt {
+      bottom: 246px;
+    }
+    .touch.driving #toast.on ~ #prompt {
+      visibility: hidden;
+    }
+  }
   @media (orientation: landscape) and (max-height: 350px) {
+    .touch #cash {
+      font-size: 18px;
+    }
+    .touch #earned {
+      height: 14px;
+      font-size: 11px;
+    }
     .touch .tl {
       max-width: 32vw;
     }
@@ -1302,16 +1415,14 @@ const TOUCH = [
     }
     .touch #toast {
       top: 122px;
-      max-width: calc(100vw - 310px);
+      max-width: calc(100vw - 280px);
       padding: 6px 12px;
-      font-size: 13px;
+      font-size: 12.5px;
     }
-    .touch #drift {
-      bottom: 66px;
-    }
-    .touch #prompt {
-      bottom: 6px;
-      padding: 6px 12px;
+    .touch #prompt,
+    .touch #prompt.tap.on {
+      bottom: 80px;
+      padding: 8px 12px;
     }
   }
   @media (max-width: 350px) {

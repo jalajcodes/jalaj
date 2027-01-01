@@ -37,8 +37,9 @@ export const SLOT = {
   white: 8,
   shin: 9,
   lip: 10,
+  sleeve: 11,
 }
-export const SLOTS = 11
+export const SLOTS = 12
 
 /** Optional pieces, one bit each. A person's mask says which of them are shown. */
 export const PIECE = {
@@ -55,6 +56,12 @@ export const PIECE = {
   hood: 1024,
   glasses: 2048,
   tie: 4096,
+  /** Closed eyelids, shown for a moment to blink. */
+  lids: 8192,
+  helmet: 16384,
+  coat: 32768,
+  phone: 65536,
+  umbrella: 131072,
 }
 
 /** One cross-section: centre, half-width, half-depth, two bones and how much the second one counts. */
@@ -64,6 +71,7 @@ class Sculpt {
   pos: number[] = []
   bind: number[] = []
   bit: number[] = []
+  shade: number[] = []
   index: number[] = []
 
   /** Far-away people use the same body with fewer sides to every tube. */
@@ -73,6 +81,7 @@ class Sculpt {
     this.pos.push(x, y, z)
     this.bind.push(b0, b1, w, slot)
     this.bit.push(bit)
+    this.shade.push(1)
     return this.pos.length / 3 - 1
   }
 
@@ -179,6 +188,7 @@ class Sculpt {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3))
     g.setAttribute('bind', new THREE.Float32BufferAttribute(this.bind, 4))
     g.setAttribute('piece', new THREE.Float32BufferAttribute(this.bit, 1))
+    g.setAttribute('shade', new THREE.Float32BufferAttribute(this.shade, 1))
     g.setIndex(this.index)
     g.computeVertexNormals()
     return g
@@ -232,6 +242,34 @@ const headAt = (y: number) => {
   return HEAD[HEAD.length - 1].slice(1)
 }
 
+/** Lets a vertex of a skirt or coat follow the nearer leg, more so towards the hem. */
+function hang(S: Sculpt, i: number, top: number, drop: number) {
+  const x = S.pos[i * 3]
+  const y = S.pos[i * 3 + 1]
+  if (y > top) return
+  S.bind[i * 4] = BONE.pelvis
+  S.bind[i * 4 + 1] = x > 0 ? BONE.legL : BONE.legR
+  S.bind[i * 4 + 2] = clamp((top - y) / drop, 0, 1) * Math.min(1, Math.abs(x) / 0.09) * 0.8
+}
+
+/** Soft shadow painted into the places where a body shades itself, as the lights alone leave people looking flat. */
+function shadeAt(S: Sculpt, i: number) {
+  const [x, y, z] = [Math.abs(S.pos[i * 3]), S.pos[i * 3 + 1], S.pos[i * 3 + 2]]
+  const [b0, , , slot] = S.bind.slice(i * 4, i * 4 + 4)
+  const near = (at: number, r: number) => Math.max(0, 1 - Math.abs(y - at) / r)
+  const arm = b0 === 4 || b0 === 5 || b0 === 7 || b0 === 8
+  let k = 1
+  if (slot === SLOT.skin && y > 1.44) k -= near(1.5, 0.05) * 0.3
+  if (slot === SLOT.hair) k -= near(1.6, 0.13) * 0.25
+  if (slot === SLOT.top || slot === SLOT.accent) k -= near(0.93, 0.07) * 0.2 + near(1.46, 0.03) * 0.15
+  if (arm) k -= clamp((0.178 - x) / 0.05, 0, 1) * 0.3 * near(1.3, 0.24) + near(1.15, 0.035) * 0.12
+  if (slot === SLOT.legs || slot === SLOT.shin)
+    k -= clamp((0.085 - x) / 0.06, 0, 1) * near(0.78, 0.3) * 0.35 + near(0.5, 0.05) * 0.1 + near(0.1, 0.05) * 0.15
+  if (slot === SLOT.legs) k -= near(0.86, 0.06) * 0.15
+  if (slot === SLOT.shoe && z < 0) k -= 0.1
+  return k
+}
+
 export function sculpt(coarse = false) {
   const S = new Sculpt(coarse)
   const { pelvis, belly, chest, head } = BONE
@@ -275,12 +313,26 @@ export function sculpt(coarse = false) {
     HEAD.map(([y, rx, rz, z]): Ring => [0, y, z, rx, rz, head]),
     14,
   )
-  S.blob(SLOT.skin, head, 0, 1.632, 0.105, 0.012, 0.024, 0.017, 0, 6)
-  S.blob(SLOT.lip, head, 0, 1.583, 0.094, 0.022, 0.0055, 0.008, 0, 6)
+  S.loft(
+    SLOT.skin,
+    [
+      [0, 1.672, 0.097, 0.006, 0.008, head],
+      [0, 1.65, 0.103, 0.0075, 0.011, head],
+      [0, 1.632, 0.109, 0.011, 0.014, head],
+      [0, 1.62, 0.107, 0.0145, 0.014, head],
+      [0, 1.612, 0.101, 0.009, 0.01, head],
+    ],
+    7,
+  )
+  S.blob(SLOT.lip, head, 0, 1.5895, 0.0945, 0.02, 0.0042, 0.0085, 0, 7)
+  S.blob(SLOT.lip, head, 0, 1.5815, 0.0935, 0.0175, 0.0052, 0.009, 0, 7)
+  S.blob(SLOT.skin, head, 0, 1.556, 0.072, 0.022, 0.014, 0.018, 0, 7)
   for (const s of [-1, 1]) {
     S.blob(SLOT.skin, head, s * 0.085, 1.645, -0.004, 0.012, 0.026, 0.018, 0, 6)
     S.blob(SLOT.white, head, s * 0.034, 1.657, 0.0895, 0.0155, 0.0105, 0.009, 0, 7)
     S.blob(SLOT.dark, head, s * 0.033, 1.657, 0.0965, 0.0078, 0.0095, 0.0045, 0, 6)
+    S.blob(SLOT.skin, head, s * 0.0345, 1.6665, 0.0905, 0.018, 0.0055, 0.0095, 0, 7)
+    S.blob(SLOT.skin, head, s * 0.034, 1.6575, 0.0915, 0.0172, 0.0115, 0.0112, PIECE.lids, 7)
     S.solid(
       new THREE.BoxGeometry(0.036, 0.0065, 0.012).rotateZ(s * 0.03).rotateY(s * 0.24),
       SLOT.hair,
@@ -309,7 +361,11 @@ export function sculpt(coarse = false) {
   }
   const mixHem = (front: number, side: number, f: number, s: number, b: number) =>
     front > 0.25 ? f + (s - f) * side ** 5 : front > -0.15 ? s : b + (s - b) * side ** 3
-  hair(PIECE.crop, (f, s) => mixHem(f, s, 1.722, 1.672, 1.585) + 0.008 * Math.sin(s * 17), 0.017)
+  hair(
+    PIECE.crop,
+    (f, s) => mixHem(f, s, 1.722, 1.672, 1.585) + 0.013 * Math.sin(s * 17) - (f > 0.25 ? 0.01 * Math.cos(s * 9) : 0),
+    0.017,
+  )
   hair(PIECE.bob, (f, s) => mixHem(f, s, 1.7, 1.565, 1.53) + 0.005 * Math.sin(s * 21), 0.026)
   hair(PIECE.long, (f, s) => mixHem(f, s, 1.712, 1.52, 1.43), 0.024)
   S.loft(
@@ -358,7 +414,7 @@ export function sculpt(coarse = false) {
     const [thigh, shin, foot] = s > 0 ? [10, 11, 12] : [13, 14, 15]
     const ax = s * 0.178
     S.loft(
-      SLOT.top,
+      SLOT.sleeve,
       [
         [s * 0.142, 1.449, -0.006, 0.016, 0.024, chest],
         [s * 0.15, 1.442, -0.005, 0.036, 0.044, chest, arm, 0.2],
@@ -388,13 +444,34 @@ export function sculpt(coarse = false) {
       [
         [ax, 0.92, 0, 0.021, 0.026, fore, hand, 0.4],
         [ax, 0.88, 0.002, 0.021, 0.031, hand],
-        [ax, 0.84, 0.004, 0.022, 0.041, hand],
-        [ax, 0.8, 0.006, 0.02, 0.04, hand],
-        [ax - s * 0.006, 0.755, 0.012, 0.016, 0.032, hand],
-        [ax - s * 0.012, 0.735, 0.016, 0.009, 0.02, hand],
+        [ax, 0.84, 0.004, 0.0205, 0.041, hand],
+        [ax, 0.805, 0.006, 0.0165, 0.041, hand],
+        ...((coarse
+          ? [
+              [ax - s * 0.008, 0.755, 0.01, 0.014, 0.034, hand],
+              [ax - s * 0.018, 0.725, 0.014, 0.008, 0.02, hand],
+            ]
+          : [[ax, 0.792, 0.006, 0.01, 0.036, hand]]) as Ring[]),
       ],
       8,
     )
+    if (!coarse)
+      for (const [fz, len] of [
+        [-0.026, 0.062],
+        [-0.005, 0.076],
+        [0.016, 0.082],
+        [0.036, 0.074],
+      ])
+        S.loft(
+          SLOT.skin,
+          [
+            [ax, 0.806, fz, 0.0095, 0.0098, hand],
+            [ax - s * 0.003, 0.806 - len * 0.45, fz, 0.0092, 0.0094, hand],
+            [ax - s * 0.013, 0.806 - len * 0.8, fz * 0.94, 0.0082, 0.0084, hand],
+            [ax - s * 0.023, 0.806 - len, fz * 0.9, 0.0045, 0.0045, hand],
+          ],
+          6,
+        )
     S.loft(
       SLOT.skin,
       [
@@ -455,21 +532,75 @@ export function sculpt(coarse = false) {
       0.85,
     )
 
-    S.solid(new THREE.BoxGeometry(0.06, 0.012, 0.012), SLOT.accent, belly, s * 0.09, 1.03, 0.093, PIECE.jacket)
     S.solid(new THREE.BoxGeometry(0.052, 0.058, 0.03), SLOT.dark, chest, s * 0.085, 1.2, 0.128, PIECE.vest)
   }
 
+  /** A layer worn open over the torso: its front edge dips inside the body, which leaves the shirt showing. */
+  const open = (bit: number, rings: Ring[], pad: number, gap: number) =>
+    S.loft(SLOT.accent, rings, 24, bit, 1, (angle, [, y]) => {
+      // Crowds the points either side of the gap onto its edge, so that the cloth ends in a clean line.
+      const off = angle - Math.PI / 2
+      const far = Math.abs(off)
+      const inner = far < gap
+      const near = gap > 0 && far > 0.01 && far < gap + 0.25
+      const a = near ? Math.PI / 2 + Math.sign(off) * gap * (inner ? 0.97 : 1.03) : angle
+      const c = Math.cos(a)
+      const s = Math.sin(a)
+      const [w, d, z] = torsoAt(clamp(y, 0.9, 1.47))
+      const hem = Math.max(0, 0.95 - y) * 0.16
+      const k = inner ? 0.8 : 1
+      return [
+        Math.sign(c) * Math.abs(c) ** 0.9 * (w + pad + hem) * k,
+        y,
+        z + Math.sign(s) * Math.abs(s) ** 0.9 * (d + pad + hem) * k,
+      ]
+    })
+  const wrap = (low: number[]): Ring[] => [
+    ...low.map((y): Ring => [0, y, 0, 0, 0, pelvis]),
+    [0, 1.02, 0, 0, 0, pelvis, belly, 0.5],
+    [0, 1.1, 0, 0, 0, belly],
+    [0, 1.17, 0, 0, 0, belly, chest, 0.5],
+    [0, 1.26, 0, 0, 0, chest],
+    [0, 1.35, 0, 0, 0, chest],
+    [0, 1.41, 0, 0, 0, chest],
+    [0, 1.45, 0, 0, 0, chest],
+    [0, 1.475, 0, 0, 0, chest],
+  ]
+  open(PIECE.jacket, wrap([0.86, 0.94]), 0.013, 0.3)
+  const tails = S.bit.length
+  open(PIECE.coat, wrap([0.52, 0.64, 0.76, 0.86, 0.94]), 0.018, 0)
+  for (let i = tails; i < S.bit.length; i++) hang(S, i, 0.92, 0.55)
+  for (const bit of [PIECE.jacket, PIECE.coat])
+    S.loft(
+      SLOT.accent,
+      [
+        [0, 1.44, -0.022, 0.09, 0.07, chest],
+        [0, 1.475, -0.024, 0.085, 0.068, chest],
+        [0, 1.505, -0.03, 0.078, 0.06, chest],
+      ],
+      12,
+      bit,
+    )
   S.loft(
-    SLOT.accent,
+    SLOT.top,
     [
-      [0, 1.44, -0.012, 0.084, 0.074, chest],
-      [0, 1.475, -0.012, 0.08, 0.075, chest],
-      [0, 1.5, -0.014, 0.074, 0.071, chest],
+      [0, 1.452, -0.008, 0.078, 0.066, chest],
+      [0, 1.474, -0.008, 0.066, 0.062, chest],
+      [0, 1.486, -0.008, 0.057, 0.056, chest],
     ],
     12,
-    PIECE.jacket,
   )
-  strip(SLOT.white, PIECE.jacket, 0.012, 0.012, 1.45, 0.91)
+  S.loft(
+    SLOT.dark,
+    [
+      [0, 0.93, -0.002, 0.1735, 0.1255, pelvis],
+      [0, 0.958, -0.001, 0.1725, 0.1245, pelvis],
+    ],
+    14,
+    PIECE.tie,
+    0.9,
+  )
+  S.solid(new THREE.BoxGeometry(0.034, 0.03, 0.008), SLOT.white, pelvis, 0, 0.944, 0.127, PIECE.tie)
   S.loft(
     SLOT.top,
     [
@@ -541,15 +672,48 @@ export function sculpt(coarse = false) {
     18,
     PIECE.skirt,
   )
-  for (let i = first; i < S.bit.length; i++) {
-    const x = S.pos[i * 3]
-    S.bind[i * 4 + 1] = x > 0 ? BONE.legL : BONE.legR
-    S.bind[i * 4 + 2] = clamp((0.95 - S.pos[i * 3 + 1]) / 0.3, 0, 1) * Math.min(1, Math.abs(x) / 0.09) * 0.8
-  }
+  for (let i = first; i < S.bit.length; i++) hang(S, i, 0.95, 0.3)
+
+  S.loft(
+    SLOT.accent,
+    [
+      [0, 1.545, 0.012, 0.088, 0.1, head],
+      [0, 1.565, 0.01, 0.108, 0.128, head],
+      [0, 1.62, 0.006, 0.12, 0.142, head],
+      [0, 1.69, 0, 0.123, 0.145, head],
+      [0, 1.755, -0.004, 0.115, 0.135, head],
+      [0, 1.805, -0.006, 0.09, 0.106, head],
+      [0, 1.832, -0.006, 0.05, 0.06, head],
+      [0, 1.84, -0.006, 0.012, 0.014, head],
+    ],
+    18,
+    PIECE.helmet,
+  )
+  S.loft(
+    SLOT.dark,
+    [
+      [0, 1.618, 0.018, 0.114, 0.136, head],
+      [0, 1.645, 0.016, 0.12, 0.139, head],
+      [0, 1.69, 0.012, 0.12, 0.139, head],
+      [0, 1.718, 0.006, 0.112, 0.136, head],
+    ],
+    18,
+    PIECE.helmet,
+  )
+  S.solid(new THREE.BoxGeometry(0.03, 0.006, 0.2), SLOT.white, head, 0, 1.838, -0.006, PIECE.helmet)
 
   // Built hanging straight down from the right hand, so it points forward once the arm is raised.
   const gx = -0.178
   S.solid(new THREE.BoxGeometry(0.03, 0.2, 0.036), SLOT.dark, 9, gx, 0.7, 0.062, PIECE.gun)
   S.solid(new THREE.BoxGeometry(0.026, 0.04, 0.1), SLOT.dark, 9, gx, 0.785, 0.015, PIECE.gun)
+  // These two are held out in front of the right hand, and stand upright once the arm is raised.
+  S.solid(new THREE.BoxGeometry(0.068, 0.012, 0.142), SLOT.dark, 9, gx, 0.8, 0.02, PIECE.phone)
+  S.solid(new THREE.BoxGeometry(0.058, 0.003, 0.126), SLOT.white, 9, gx, 0.8075, 0.02, PIECE.phone)
+  const pole = new THREE.CylinderGeometry(0.008, 0.008, 1.02, 5).rotateX(Math.PI / 2)
+  S.solid(pole, SLOT.dark, 9, gx, 0.8, 0.37, PIECE.umbrella)
+  const canopy = new THREE.ConeGeometry(0.62, 0.24, 9).rotateX(Math.PI / 2)
+  S.solid(canopy, SLOT.accent, 9, gx, 0.8, 0.86, PIECE.umbrella)
+
+  for (let i = 0; i < S.bit.length; i++) S.shade[i] = shadeAt(S, i)
   return S.geometry()
 }

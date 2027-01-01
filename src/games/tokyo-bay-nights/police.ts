@@ -142,6 +142,7 @@ export class Police {
         if (Math.abs(v.speed) < 1.2) {
           v.driver = 'none'
           v.handbrake = false
+          v.openDoor(-1, 0.8)
           u.officer = new Fighter(
             g,
             v.pos.x - v.left.x * 1.7,

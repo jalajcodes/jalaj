@@ -54,6 +54,8 @@ Each car is a rigid body with no real wheels. At every physics step, four rays p
 
 The second one is where the fun is. While the sideways push stays under the limit, the car follows its wheels. Past the limit, it slides. The handbrake just lowers the limit on the back wheels to 42%, and that one number is the drift button.
 
+Motorbikes came later and cheat a little: they stand on the same four springs, but only two wheels are drawn, and the lean into a bend is drawn too.
+
 Traffic and police use exactly the same car. They have no special movement code, only a driver that decides on steering and throttle, so they can be rammed, spun and stuck like you can.
 
 ## Police that can lose you
@@ -80,7 +82,7 @@ There is no state machine and no list of flags. The current line of the function
 
 ## The sound
 
-The engine is two oscillators through a filter, with fake gears so the pitch climbs and drops. The sea is filtered noise that gets louder near the shore. The three radio stations are not recordings: a small scheduler composes them a few notes at a time while you drive.
+Each engine is one oscillator whose wave is built from its firing order, so the V8 burbles, the diesel van clatters and the scooter putters, with fake gears so the pitch climbs and drops. The sea is filtered noise that gets louder near the shore. The three radio stations are not recordings: a small scheduler composes them a few notes at a time while you drive.
 
 ## Testing a city
 

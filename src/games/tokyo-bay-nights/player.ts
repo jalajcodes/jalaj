@@ -1,11 +1,12 @@
 import * as THREE from 'three/webgpu'
-import { LAYER, RAPIER, STEP, WATER_Y, clamp, damp, groundY, groups, queryMask, seabedY, wrapAngle } from './core'
+import { LAYER, RAPIER, STEP, WATER_Y, clamp, damp, groundY, groups, lerp, queryMask, seabedY, wrapAngle } from './core'
 import type { Game } from './game'
 import { Human, MIKA } from './humans'
 import type { Frame } from './input'
 import { tumble } from './people'
 import { TRACK_Z, type Rail } from './rail'
-import type { Vehicle } from './vehicle'
+import { SEATS } from './bikebody'
+import { geometry, seatOf, type Vehicle } from './vehicle'
 
 export const WEAPONS = [
   { name: 'Fists', damage: 22, rate: 0.42, spread: 0, auto: false },
@@ -16,6 +17,17 @@ const HALF_H = 0.55
 const R = 0.32
 
 const chest = (h: Human, out: THREE.Vector3) => out.copy(h.pos).setY(h.pos.y + (h.downFor > 0 ? 0.35 : 1.2))
+
+/** Getting into or out of a vehicle. `at` is relative to it, so this works even if it is still rolling. */
+interface Move {
+  v: Vehicle
+  side: number
+  at: THREE.Vector3
+  t: number
+  age: number
+  stage: 'walk' | 'open' | 'in' | 'out'
+  yaw: number
+}
 
 export class Player {
   human = new Human(MIKA)
@@ -53,6 +65,12 @@ export class Player {
   private aimWas = false
   private eyeY = 0
 
+  /** Under way while getting in or out, when the controls wait. */
+  move: Move | null = null
+  private lastAt = new THREE.Vector3()
+  private ease = new THREE.Vector3()
+  private wasCar = false
+
   constructor(private game: Game) {
     const w = game.phys.world
     this.body = w.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased())
@@ -66,6 +84,134 @@ export class Player {
     this.ctl.setMaxSlopeClimbAngle(0.95)
     game.humans.push(this.human)
     this.place(this.pos.x, this.pos.z)
+  }
+
+  /** Walks to the nearer side of a vehicle, gets in or on, and then takes the controls. */
+  climb(v: Vehicle) {
+    v.driver = 'none'
+    v.throttle = v.steer = 0
+    const at = v.local(this.pos, new THREE.Vector3())
+    this.perch = this.target = null
+    this.carry.set(0, 0, 0)
+    this.move = { v, side: at.x < 0 ? -1 : 1, at: at.setY(0), t: 0, age: 0, stage: 'walk', yaw: 0 }
+  }
+
+  /** Gets out at walking pace with the door, or jumps if it is moving. */
+  leave() {
+    const v = this.car
+    if (!v) return
+    if (v.vel.length() > 3.5 || v.grounded < 2 || v.sunk || v.up.y < 0.7) return this.exit()
+    this.release(v)
+    const side = this.clearSide(v)
+    const s = seatOf(v.spec)
+    const at = new THREE.Vector3(v.spec.bike ? 0 : side * 0.36, 0, v.spec.bike ? 0 : this.doorway(v) + 0.35)
+    if (!v.spec.bike) this.human.seat = s
+    this.human.sit = 1
+    this.human.hidden = false
+    this.move = { v, side, at, t: 0, age: 0, stage: 'out', yaw: 0 }
+    if (!v.spec.bike) {
+      v.openDoor(side, 0.85)
+      this.game.audio.door(v.pos, true)
+    }
+    this.transfer({ x: 0, y: 0 } as Frame)
+  }
+
+  private doorway = (v: Vehicle) => geometry(v.spec).doors?.rear ?? 0
+
+  /** Stops a change of place part way, leaving the player standing beside the vehicle. */
+  halt() {
+    const m = this.move
+    if (!m) return
+    this.move = null
+    const h = this.human
+    h.sit = h.grab = 0
+    h.seat = h.mount = null
+    h.helmet = false
+    if (m.stage !== 'walk') this.beside(m.v, m.side)
+  }
+
+  private transfer(f: Frame) {
+    const m = this.move!
+    const { v, side } = m
+    const h = this.human
+    const s = v.spec
+    const out = m.stage === 'out'
+    m.t += STEP
+    m.age += STEP
+    if (h.downFor > 0 || h.dead || this.game.busy || v.wrecked || v.sunk || v.up.y < 0.6) return this.halt()
+
+    const edge = s.W / 2 + (s.bike ? 0.34 : 0.5)
+    const rear = this.doorway(v)
+    const door = new THREE.Vector3(side * edge, 0, s.bike ? SEATS[s.bike].hip[1] + 0.1 : rear - 0.04)
+    const seat = new THREE.Vector3(s.bike ? 0 : side * 0.36, 0, s.bike ? 0 : rear + 0.35)
+    const facing = (x: number, z: number) => Math.atan2(v.left.x * x + v.fwd.x * z, v.left.z * x + v.fwd.z * z)
+    const turn = (to: number, rate: number) => (h.yaw += wrapAngle(to - h.yaw) * (1 - Math.exp(-rate * STEP)))
+    const before = this.pos.clone()
+    let lift = 0
+
+    if (m.stage === 'walk') {
+      if (m.age > 0.3 && Math.hypot(f.x, f.y) > 0.6) return this.halt()
+      // Round the corner of the car first, rather than through it.
+      const round = Math.abs(m.at.x) < edge - 0.05 && Math.abs(m.at.z - door.z) > 0.3
+      const to = round ? new THREE.Vector3(side * edge, 0, m.at.z) : door
+      const way = to.clone().sub(m.at)
+      const left = way.length()
+      const step = Math.min(left, 4.4 * STEP)
+      if (left > 0.001) m.at.addScaledVector(way.normalize(), step)
+      turn(left > 0.15 ? facing(way.x, way.z) : facing(-side, 0), 12)
+      if (!round && left < 0.06) {
+        m.stage = 'open'
+        m.t = 0
+      } else if (m.age > 3) return this.halt()
+    } else if (m.stage === 'open') {
+      turn(facing(-side, 0), 16)
+      if (s.bike || m.t > 0.42) {
+        m.stage = 'in'
+        m.t = 0
+        m.yaw = wrapAngle(h.yaw - v.yaw)
+        h.seat = seatOf(s)
+        this.game.claim(v, side)
+      } else if (m.t - STEP < 0.14 && m.t >= 0.14) {
+        v.openDoor(side, 1.05)
+        this.game.audio.door(v.pos, true)
+      }
+      h.handle.set(side * 0.1, geometry(s).doors?.handle ?? 0.8, 0.42)
+      h.grab = s.bike ? 0 : Math.sin(Math.PI * clamp(m.t / 0.42, 0, 1))
+    } else {
+      const time = s.bike ? 0.5 : 0.6
+      const wait = out && !s.bike ? 0.2 : 0
+      const u = clamp((m.t - wait) / time, 0, 1)
+      const k = out ? 1 - u : u
+      const e = k * k * (3 - 2 * k)
+      h.grab = 0
+      m.at.lerpVectors(door, seat, e)
+      h.sit = clamp(k * 1.25 - 0.12, 0, 1)
+      if (s.bike) lift = Math.sin(Math.PI * e) * 0.16
+      if (out) m.yaw = (1 - e) * side * (s.bike ? 0.5 : 1.1)
+      h.yaw = v.yaw + m.yaw * (out ? 1 : 1 - clamp(k * 1.6, 0, 1))
+      if (u >= 1) {
+        if (!out) return this.enter(v)
+        this.move = null
+        h.sit = 0
+        h.seat = null
+        this.beside(v, side, true)
+        h.advance(STEP)
+        return
+      }
+    }
+    const inside = m.stage === 'walk' || m.stage === 'open' ? 0 : h.sit
+    this.pos.copy(m.at).applyQuaternion(v.quat).add(v.pos)
+    const floor = Math.max(v.pos.y, groundY(this.pos.x, this.pos.z))
+    this.pos.y = lerp(floor, v.pos.y, inside) + lift
+    this.vel.copy(this.pos).sub(before).divideScalar(STEP).setY(0)
+    if (m.stage !== 'walk') this.vel.multiplyScalar(0.3)
+    this.sync()
+    h.pos.copy(this.pos)
+    h.vel.copy(this.vel)
+    h.pose = 'move'
+    h.armed = false
+    h.airborne = false
+    h.advance(STEP)
   }
 
   place(x: number, z: number, yaw = this.human.yaw, y = groundY(x, z)) {
@@ -101,40 +247,73 @@ export class Player {
     this.car = v
     v.driver = 'player'
     v.siren = false
-    this.human.hidden = true
+    this.move = null
+    this.human.sit = this.human.grab = 0
+    this.human.seat = null
+    this.human.hidden = !v.spec.bike
+    if (v.spec.bike) v.carry(this.human, true)
     this.lookIdle = 9
   }
-  exit() {
-    const v = this.car
-    if (!v) return
+
+  private release(v: Vehicle) {
+    if (v.spec.bike) v.carry(this.human, false)
+    if (v.spec.bike) this.human.seat = seatOf(v.spec)
     v.driver = 'none'
     v.throttle = v.steer = 0
     v.handbrake = false
     this.car = null
-    this.human.hidden = false
-    let side = -1
-    for (const s of [-1, 1]) {
-      const d = v.spec.W / 2 + 0.9
-      if (!this.game.phys.cast(v.pos.x, v.pos.y + 0.9, v.pos.z, v.left.x * s, 0, v.left.z * s, d + 0.4, LAYER.WORLD)) {
-        side = s
-        break
-      }
-    }
-    const d = v.spec.W / 2 + 0.7
+  }
+
+  private clearSide(v: Vehicle) {
+    const d = v.spec.W / 2 + 1.3
+    const free = (s: number) =>
+      !this.game.phys.cast(v.pos.x, v.pos.y + 0.9, v.pos.z, v.left.x * s, 0, v.left.z * s, d, LAYER.WORLD)
+    return free(-1) || !free(1) ? -1 : 1
+  }
+
+  private beside(v: Vehicle, side: number, turned = false) {
+    const d = v.spec.W / 2 + (v.spec.bike ? 0.5 : 0.7)
+    const along = turned && !v.spec.bike ? this.doorway(v) - 0.04 : 0
     this.pos.set(
-      v.pos.x + v.left.x * side * d,
+      v.pos.x + v.left.x * side * d + v.fwd.x * along,
       Math.max(v.pos.y, groundY(v.pos.x, v.pos.z)) + 0.15,
-      v.pos.z + v.left.z * side * d,
+      v.pos.z + v.left.z * side * d + v.fwd.z * along,
     )
     this.prev.copy(this.pos)
     this.vel.copy(v.vel)
-    this.human.yaw = v.yaw
+    if (!turned) this.human.yaw = v.yaw
     this.vy = 0
     this.sync()
+  }
+
+  /** Out at once: a jump from a moving car, or a start somewhere else. */
+  exit() {
+    const v = this.car
+    if (!v) return
+    this.release(v)
+    this.human.seat = null
+    this.human.sit = 0
+    this.human.hidden = false
+    this.beside(v, this.clearSide(v))
     if (v.vel.length() > 9) {
       this.human.downFor = 1.1
       this.hurt(v.vel.length() * 0.9)
     }
+  }
+
+  /** Comes off a bike that has hit something. */
+  thrown(hard: number) {
+    const v = this.car
+    if (!v) return
+    const way = v.lastVel.clone()
+    this.exit()
+    v.fallen = true
+    this.pos.copy(v.pos).y += 0.9
+    this.prev.copy(this.pos)
+    this.sync()
+    this.vel.copy(way.multiplyScalar(0.55)).setY(3.5 + hard * 0.12)
+    this.human.downFor = 1.5
+    this.hurt(Math.min(55, hard * 1.4))
   }
 
   board(r: Rail) {
@@ -180,6 +359,7 @@ export class Player {
       this.sync()
       return
     }
+    if (this.move) return this.transfer(f)
     if (v) {
       v.throttle = f.y
       v.steer = -f.x
@@ -188,6 +368,10 @@ export class Player {
       this.vel.copy(v.vel)
       this.aiming = false
       this.sync()
+      if (v.spec.bike) {
+        h.vel.set(0, 0, 0)
+        h.advance(dt)
+      }
       if (v.sunk && v.pos.y < WATER_Y - 0.5) this.exit()
       return
     }
@@ -371,9 +555,8 @@ export class Player {
       for (const o of g.humans) {
         if (o === h || o.dead || Math.hypot(o.pos.x - x, o.pos.z - z) > 0.95) continue
         g.audio.thud(o.pos)
-        o.vel.set(Math.sin(h.yaw) * 3, 2, Math.cos(h.yaw) * 3)
         g.damageHuman(o, w.damage, true)
-        o.downFor = o.dead ? 0 : 1.1
+        o.punched(h.yaw)
         break
       }
       return
@@ -411,16 +594,31 @@ export class Player {
     const at = new THREE.Vector3()
     if (v) at.lerpVectors(v.prevPos, v.pos, alpha)
     else at.lerpVectors(this.prev, this.pos, alpha)
+    const riding = !!v
+    if (riding !== this.wasCar) {
+      this.wasCar = riding
+      this.ease.copy(this.lastAt).sub(at)
+      if (this.ease.length() > 5) this.ease.set(0, 0, 0)
+    }
+    this.lastAt.copy(at)
     this.human.pos.copy(at)
     this.human.prev.copy(at)
     this.human.prevYaw = this.human.yaw
+    at.addScaledVector(this.ease, 1)
+    this.ease.multiplyScalar(Math.exp(-5 * dt))
     if (v) {
       // The body bobs on its springs; the view should not.
       this.eyeY = this.eyeY && Math.abs(at.y - this.eyeY) < 2 ? damp(this.eyeY, at.y, 9, dt) : at.y
       at.y = this.eyeY
     }
     const fast = v ? clamp(Math.abs(v.speed) / 50, 0, 1) : 0
-    const want = this.riding ? 17 : v ? v.spec.L * 0.75 + 3.1 + fast * 1.6 : this.aiming ? 2.1 : 4.6
+    const want = this.riding
+      ? 17
+      : v
+        ? (v.spec.bike ? 4.1 : v.spec.L * 0.75 + 3.1) + fast * 1.6
+        : this.aiming
+          ? 2.1
+          : 4.6
     const cp = Math.cos(this.camPitch)
     const d = new THREE.Vector3(Math.sin(this.camYaw) * cp, -Math.sin(this.camPitch), Math.cos(this.camYaw) * cp)
     at.y += v ? 1.55 : this.swimming ? 1.5 : 1.62
@@ -435,7 +633,9 @@ export class Player {
       : this.game.phys.cast(at.x, at.y, at.z, -d.x, -d.y, -d.z, this.camDist + 0.3, LAYER.WORLD)
     const dist = hit ? Math.max(0.6, hit.timeOfImpact - 0.3) : this.camDist
     if (hit) this.camDist = Math.min(this.camDist, dist + 0.5)
-    if (!v) this.human.hidden = !!this.riding || dist < 1
+    // Inside a low car the top of a seated head would show through the roof.
+    const inside = this.move && !this.move.v.spec.bike && this.human.sit > 0.8
+    if (!v || v.spec.bike) this.human.hidden = !!this.riding || dist < 1 || !!inside
     cam.position.copy(at).addScaledVector(d, -dist)
     cam.position.y = Math.max(cam.position.y, WATER_Y + 0.5)
     const s = this.shake

@@ -16,13 +16,19 @@ const CORNERS = [
 export function tumble(h: Human, dt: number) {
   h.vel.y -= 18 * dt
   h.pos.addScaledVector(h.vel, dt)
-  const y = groundY(h.pos.x, h.pos.z)
+  const y = Math.max(h.deck, groundY(h.pos.x, h.pos.z))
   if (h.pos.y <= y) {
     h.pos.y = y
     h.vel.multiplyScalar(Math.exp(-6 * dt))
     h.vel.y = 0
   }
   h.downFor -= dt
+}
+
+function stagger(h: Human) {
+  h.vel.multiplyScalar(Math.exp(-3.5 * STEP))
+  h.pos.addScaledVector(h.vel, STEP)
+  h.pos.y = Math.max(h.deck, groundY(h.pos.x, h.pos.z))
 }
 
 export interface Walker {
@@ -79,14 +85,15 @@ export class Pedestrians {
   }
 
   /** A driver thrown out of their car joins the nearest pavement and runs. */
-  eject(x: number, z: number) {
+  eject(x: number, z: number, y = 0, look = randomLook()) {
     const bx = clamp(Math.round((x + HALF - PITCH / 2) / PITCH), 0, BLOCKS - 1)
     const bz = clamp(Math.round((z + HALF - PITCH / 2) / PITCH), 0, BLOCKS - 1)
     const lx = x - blockAt(bx)
     const lz = z - blockAt(bz)
     const corner = CORNERS.findIndex(([a, b]) => a === (Math.sign(lx) || 1) && b === (Math.sign(lz) || 1))
-    const w: Walker = { h: new Human(randomLook()), bx, bz, corner, dir: 1, panic: 12, speed: 1.4, inset: 0, gone: 0 }
-    w.h.pos.set(x, groundY(x, z), z)
+    const w: Walker = { h: new Human(look), bx, bz, corner, dir: 1, panic: 12, speed: 1.4, inset: 0, gone: 0 }
+    w.h.pos.set(x, Math.max(y, groundY(x, z)), z)
+    if (y > 3) w.h.deck = y
     w.h.downFor = 0.9
     this.push(w)
     return w.h
@@ -123,8 +130,14 @@ export class Pedestrians {
         g.humans.splice(g.humans.indexOf(h), 1)
         return false
       }
+      const l = h.look
+      h.holding = w.panic > 0 ? null : g.env.rain > 0.35 ? (l.umbrella ? 'umbrella' : null) : l.phone ? 'phone' : null
       if (h.dead || h.downFor > 0) tumble(h, STEP)
-      else {
+      else if (h.reel > 0) stagger(h)
+      else if (h.deck > 0) {
+        h.pose = 'hands'
+        h.vel.set(0, 0, 0)
+      } else {
         w.panic -= STEP
         let [x, z] = this.point(w, w.corner)
         if (dist2(x, z, h.pos.x, h.pos.z) < 0.8) {
@@ -195,6 +208,12 @@ export class Fighter {
     if (h.dead || h.downFor > 0) {
       if (h.dead) this.gone += STEP
       tumble(h, STEP)
+      h.pose = 'move'
+      h.advance(STEP)
+      return
+    }
+    if (h.reel > 0) {
+      stagger(h)
       h.pose = 'move'
       h.advance(STEP)
       return

@@ -25,6 +25,30 @@ const store = {
 }
 type Mode = 'title' | 'play' | 'pause' | 'map' | 'garage' | 'photo' | 'laps'
 
+/** Opened with #fps in the address: how fast this device runs the game, and where the time goes. */
+function speedometer(renderer: THREE.WebGPURenderer) {
+  const box = document.createElement('output')
+  box.style.cssText =
+    'position:fixed;z-index:9;top:50%;left:8px;padding:6px 8px;background:#000c;color:#fff;font:12px/1.4 monospace;white-space:pre;pointer-events:none'
+  document.body.append(box)
+  const api = 'gpu' in navigator && !('gl' in renderer.backend) ? 'WebGPU' : 'WebGL 2'
+  let since = 0
+  let frames = 0
+  let logic = 0
+  let draw = 0
+  return (now: number, a: number, b: number, quality: string) => {
+    since ||= now
+    frames++
+    logic += a
+    draw += b
+    if (now - since < 1000) return
+    const fps = (frames * 1000) / (now - since)
+    box.textContent = `${fps.toFixed(0)} fps\n${api}, ${quality}\nlogic ${(logic / frames).toFixed(1)} ms\ndraw ${(draw / frames).toFixed(1)} ms`
+    since = now
+    frames = logic = draw = 0
+  }
+}
+
 async function boot() {
   const progress = async (p: number, label: string) => {
     $('bar').style.width = `${p * 100}%`
@@ -223,14 +247,15 @@ async function boot() {
     if (document.hidden && (mode === 'play' || mode === 'photo')) go('pause')
   })
   addEventListener('pagehide', () => game.save())
-  const firstTouch = (e: PointerEvent) => {
-    if (e.pointerType !== 'touch') return
-    removeEventListener('pointerdown', firstTouch, true)
+  const useTouch = () => {
     input.touch = true
     document.body.classList.add('touch')
   }
-  addEventListener('pointerdown', firstTouch, true)
+  addEventListener('pointerdown', (e) => e.pointerType === 'touch' && !input.touch && useTouch(), true)
+  if (matchMedia('(hover: none) and (pointer: coarse)').matches) useTouch()
+  $('prompt').addEventListener('pointerdown', () => game.offer && input.tap(game.offer))
   input.bindTouch($('touch'))
+  $('weapon').addEventListener('pointerdown', () => input.tap('WheelDown'))
   $('t-pause').addEventListener('click', () => go('pause'))
 
   await progress(0.95, 'Compiling shaders')
@@ -275,6 +300,7 @@ async function boot() {
 
   const clock = new THREE.Timer()
   let slow = 0
+  const meter = location.hash === '#fps' ? speedometer(renderer) : undefined
   renderer.setAnimationLoop((now: number) => {
     clock.update(now)
     const dt = Math.min(0.1, clock.getDelta())
@@ -307,9 +333,12 @@ async function boot() {
       input.endFrame()
       return
     }
+    const began = performance.now()
     game.update(dt)
+    const moved = performance.now()
     if (quality === 'high' && mirrored !== game.env.wet > 0.05) game.city.wet((mirrored = !mirrored))
     pipeline.render()
+    meter?.(now, moved - began, performance.now() - moved, quality)
     slow = dt > 1 / 28 ? slow + dt : Math.max(0, slow - dt * 2)
     if (slow > 6 && mode === 'play' && quality !== 'low') {
       quality = q.value = quality === 'high' ? 'medium' : 'low'

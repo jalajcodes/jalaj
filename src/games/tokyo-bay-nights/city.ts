@@ -25,6 +25,7 @@ import {
   Physics,
   RAPIER,
   ROAD_HALF,
+  STEP,
   blockAt,
   groundY,
   groups,
@@ -35,6 +36,7 @@ import { SHOP, facade, floors, type Kind } from './facade'
 import { Batch, tint } from './geo'
 import { uNight, uWet } from './environment'
 import { TRACK_Z } from './rail'
+import type { Vehicle } from './vehicle'
 
 export type District = 'neon' | 'homes' | 'harbor' | 'beach' | 'shrine' | 'special'
 export interface MapRect {
@@ -170,12 +172,14 @@ interface Box {
 
 export const VCOL = () => new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.8 })
 
+/** Things a car can knock over. Below the `breaks` speed, in m/s, they stand firm and stop it. */
 const BREAKABLES = {
-  lamp: { r: 0.25, half: [0.12, 3, 0.12], mass: 60 },
-  vending: { r: 0.8, half: [0.55, 0.95, 0.4], mass: 90 },
-  bin: { r: 0.45, half: [0.32, 0.5, 0.32], mass: 14 },
-  cone: { r: 0.35, half: [0.2, 0.35, 0.2], mass: 5 },
-  crate: { r: 0.7, half: [0.5, 0.5, 0.5], mass: 25 },
+  lamp: { half: [0.12, 3, 0.12], mass: 60, breaks: 4.5 },
+  vending: { half: [0.55, 0.95, 0.4], mass: 90, breaks: 3.5 },
+  parasol: { half: [0.07, 1.3, 0.07], mass: 8, breaks: 1.5 },
+  bin: { half: [0.32, 0.5, 0.32], mass: 14, breaks: 1 },
+  cone: { half: [0.2, 0.35, 0.2], mass: 5, breaks: 0.5 },
+  crate: { half: [0.5, 0.5, 0.5], mass: 25, breaks: 1.5 },
 } as const
 type BreakKind = keyof typeof BREAKABLES
 
@@ -186,7 +190,10 @@ interface Prop {
   y: number
   z: number
   yaw: number
+  tint?: string
   body?: RAPIER.RigidBody
+  /** Holds the prop in place until something knocks it over. */
+  post?: RAPIER.Collider
 }
 
 const M = new THREE.Matrix4()
@@ -917,12 +924,17 @@ export class City {
     this.phys.box(x, 2, z, 0.25 * s, 2, 0.25 * s)
   }
 
-  private prop(kind: BreakKind, x: number, z: number, yaw: number) {
-    const p: Prop = { kind, i: this.props.filter((q) => q.kind === kind).length, x, y: groundY(x, z), z, yaw }
+  private prop(kind: BreakKind, x: number, z: number, yaw: number, tint?: string) {
+    const p: Prop = { tint, kind, i: this.props.filter((q) => q.kind === kind).length, x, y: groundY(x, z), z, yaw }
     this.props.push(p)
+    this.plant(p)
     const key = this.cellKey(x, z)
     const list = this.grid.get(key)
     list ? list.push(p) : this.grid.set(key, [p])
+  }
+  private plant(p: Prop) {
+    const [hx, hy, hz] = BREAKABLES[p.kind].half
+    p.post = this.phys.pole(p.x, p.y + hy, p.z, hx, hy, hz, p.yaw)
   }
   private cellKey = (x: number, z: number) => Math.floor((x + 600) / 20) * 1000 + Math.floor((z + 600) / 20)
 
@@ -953,6 +965,7 @@ export class City {
           [-1, 1, 1],
         ] as const) {
           this.solid.cyl('#5d6668', x + sx * 8.8, 2.9, z + sz * 8.8, 0.09, 0.12, 5.8, 6)
+          this.phys.pole(x + sx * 8.8, 2.9, z + sz * 8.8, 0.12, 2.9, 0.12)
           const lx = axis ? x + sx * 8.8 : x + sx * 5.6
           const lz = axis ? z + sz * 5.6 : z + sz * 8.8
           this.solid.box(
@@ -998,8 +1011,7 @@ export class City {
       if (this.rnd() < 0.6 && Math.abs(z) > 20) {
         const x = -375 - this.rnd() * 22
         const c = ['#c8452f', '#e9e2cf', '#2a7e86', '#e1a93a'][Math.floor(this.rnd() * 4)]
-        this.solid.cyl('#ddd6c4', x, 1.2, z, 0.05, 0.05, 2.4, 5)
-        this.solid.add(new THREE.ConeGeometry(1.7, 0.7, 8), c, x, 2.5, z)
+        this.prop('parasol', x, z, 0, c)
         this.solid.box('#e8e1d0', x + 1.7, 0.3, z, 0.8, 0.12, 2)
       }
     }
@@ -1231,6 +1243,10 @@ export class City {
         .box('#e1a93a', 0, 1.04, 0.44, 0.86, 0.18, 0.04)
         .box('#2a3032', 0, 0.35, 0.41, 0.7, 0.24, 0.04)
         .geometry(),
+      parasol: new Batch()
+        .cyl('#ddd6c4', 0, 1.2, 0, 0.05, 0.05, 2.4, 5)
+        .add(new THREE.ConeGeometry(1.7, 0.7, 8), '#fff', 0, 2.5, 0)
+        .geometry(),
       bin: new Batch()
         .cyl('#4b6a62', 0, 0.45, 0, 0.32, 0.28, 0.9, 10)
         .cyl('#2f4540', 0, 0.94, 0, 0.35, 0.35, 0.1, 10)
@@ -1252,7 +1268,10 @@ export class City {
     for (const kind of Object.keys(geos) as BreakKind[]) {
       const list = this.props.filter((p) => p.kind === kind)
       const im = new THREE.InstancedMesh(geos[kind], VCOL(), list.length)
-      list.forEach((p, i) => im.setMatrixAt(i, this.rest(p)))
+      list.forEach((p, i) => {
+        im.setMatrixAt(i, this.rest(p))
+        if (p.tint) im.setColorAt(i, new THREE.Color(p.tint))
+      })
       im.castShadow = im.receiveShadow = true
       im.frustumCulled = false
       this.scene.add((this.propMesh[kind] = im))
@@ -1316,27 +1335,45 @@ export class City {
     return M.compose(V.set(p.x, p.y, p.z), Q.setFromAxisAngle(UP, p.yaw), S)
   }
 
-  /** Turns resting props near a moving car into rigid bodies. Returns the strongest hit, for sound and effects. */
-  smash(x: number, y: number, z: number, vx: number, vz: number, reach: number) {
+  /** Knocks over the props that a moving car is about to touch. Returns the heaviest, for sound and effects. */
+  smash(v: Vehicle) {
     let hit: Prop | null = null
+    const { x, y, z } = v.pos
+    const { x: vx, z: vz } = v.vel
+    const flat = Math.hypot(vx, vz)
+    const ahead = (v.vel.x * v.fwd.x + v.vel.z * v.fwd.z) * STEP * 2
+    const across = (v.vel.x * v.left.x + v.vel.z * v.left.z) * STEP * 2
     for (const gx of [-20, 0, 20])
       for (const gz of [-20, 0, 20]) {
         for (const p of this.grid.get(this.cellKey(x + gx, z + gz)) ?? []) {
           const spec = BREAKABLES[p.kind]
-          if (p.body || Math.abs(p.y - y) > 3 || Math.hypot(p.x - x, p.z - z) > reach + spec.r) continue
+          if (p.body || flat < spec.breaks || Math.abs(p.y - y) > 3) continue
           const [hx, hy, hz] = spec.half
+          const wide = Math.max(hx, hz)
+          const rx = p.x - x
+          const rz = p.z - z
+          const f = rx * v.fwd.x + rz * v.fwd.z
+          const s = rx * v.left.x + rz * v.left.z
+          const long = v.spec.L / 2 + wide
+          const half = v.spec.W / 2 + wide
+          if (f > long + Math.max(0, ahead) || f < -long + Math.min(0, ahead)) continue
+          if (s > half + Math.max(0, across) || s < -half + Math.min(0, across)) continue
+          if (p.post) this.phys.world.removeCollider(p.post, false)
+          p.post = undefined
           const w = this.phys.world
+          // Tipping a long pole fast would swing its foot back into the car.
+          const [push, tip] = p.kind === 'lamp' ? [1.05, 0.02] : [0.8, 0.35]
           p.body = w.createRigidBody(
             RAPIER.RigidBodyDesc.dynamic()
               .setTranslation(p.x, p.y + hy + 0.05, p.z)
               .setRotation({ x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) })
-              .setLinvel(vx * 0.8, 2.2, vz * 0.8)
-              .setAngvel({ x: vz * 0.35, y: Math.random() * 3, z: -vx * 0.35 }),
+              .setLinvel(vx * push, 2.2, vz * push)
+              .setAngvel({ x: vz * tip, y: Math.random() * 3, z: -vx * tip }),
           )
           w.createCollider(
             RAPIER.ColliderDesc.cuboid(hx, hy, hz)
               .setMass(spec.mass)
-              .setCollisionGroups(groups(LAYER.PROP, LAYER.WORLD | LAYER.PROP)),
+              .setCollisionGroups(groups(LAYER.PROP, LAYER.WORLD | LAYER.PROP | LAYER.CAR)),
             p.body,
           )
           this.live.push(p)
@@ -1346,7 +1383,7 @@ export class City {
               m.instanceMatrix.needsUpdate = true
             }
           }
-          hit = p
+          if (!hit || spec.mass > BREAKABLES[hit.kind].mass) hit = p
         }
       }
     return hit
@@ -1396,6 +1433,7 @@ export class City {
       const p = this.live.shift()!
       this.phys.world.removeRigidBody(p.body!)
       p.body = undefined
+      this.plant(p)
       this.propMesh[p.kind].setMatrixAt(p.i, this.rest(p))
       this.propMesh[p.kind].instanceMatrix.needsUpdate = true
       if (p.kind === 'lamp')

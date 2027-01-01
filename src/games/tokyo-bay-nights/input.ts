@@ -19,6 +19,7 @@ export class Input {
   private dy = 0
   private mouse = [false, false]
   private stick = { x: 0, y: 0 }
+  private driving = false
   private held = new Set<string>()
   private padWas: boolean[] = []
   sensitivity = 1
@@ -42,7 +43,7 @@ export class Input {
       this.dy += e.movementY
     })
     canvas.addEventListener('mousedown', (e) => {
-      if (!this.enabled) return
+      if (!this.enabled || this.touch) return
       this.lock()
       if (e.button === 0) this.mouse[0] = true
       if (e.button === 2) this.mouse[1] = true
@@ -73,6 +74,17 @@ export class Input {
     this.dx = this.dy = 0
   }
 
+  /** Swaps the phone buttons for pedals. Lets go of everything, as the button under a finger may have gone. */
+  drive(on: boolean) {
+    if (on === this.driving) return
+    this.driving = on
+    this.held.clear()
+    document.body.classList.toggle('driving', on)
+  }
+
+  tap(code: string) {
+    this.taps.add(code)
+  }
   tapped(...codes: string[]) {
     return codes.some((c) => this.taps.has(c))
   }
@@ -81,37 +93,49 @@ export class Input {
   }
 
   bindTouch(root: HTMLElement) {
-    const nub = root.querySelector<HTMLElement>('[data-stick]')!
-    const knob = nub.firstElementChild as HTMLElement
+    const pad = root.querySelector<HTMLElement>('[data-stick]')!
+    const knob = pad.querySelector('i')!
     const move = (e: PointerEvent) => {
-      const r = nub.getBoundingClientRect()
-      let x = (e.clientX - r.left - r.width / 2) / (r.width / 2)
-      let y = (e.clientY - r.top - r.height / 2) / (r.height / 2)
+      const r = pad.getBoundingClientRect()
+      const travel = r.width * 0.36
+      let x = (e.clientX - r.left - r.width / 2) / travel
+      let y = (e.clientY - r.top - r.height / 2) / travel
       const l = Math.max(1, Math.hypot(x, y))
       x /= l
       y /= l
       this.stick = { x, y: -y }
-      knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`
+      knob.style.transform = `translate(${x * travel}px, ${y * travel}px)`
     }
-    nub.addEventListener('pointerdown', (e) => {
-      nub.setPointerCapture(e.pointerId)
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      pad.setPointerCapture(e.pointerId)
       move(e)
     })
-    nub.addEventListener('pointermove', (e) => nub.hasPointerCapture(e.pointerId) && move(e))
+    pad.addEventListener('pointermove', (e) => pad.hasPointerCapture(e.pointerId) && move(e))
     const end = () => {
       this.stick = { x: 0, y: 0 }
       knob.style.transform = ''
     }
-    nub.addEventListener('pointerup', end)
-    nub.addEventListener('pointercancel', end)
+    pad.addEventListener('pointerup', end)
+    pad.addEventListener('pointercancel', end)
     root.querySelectorAll<HTMLElement>('[data-key]').forEach((b) => {
       const k = b.dataset.key!
+      let last = { x: 0, y: 0 }
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault()
         b.setPointerCapture(e.pointerId)
         this.held.add(k)
         this.taps.add(k)
+        last = { x: e.clientX, y: e.clientY }
       })
+      // Sliding the thumb that fires also aims, since that thumb cannot drag the view.
+      if (k === 'Fire')
+        b.addEventListener('pointermove', (e) => {
+          if (!b.hasPointerCapture(e.pointerId)) return
+          this.dx += (e.clientX - last.x) * 2.4
+          this.dy += (e.clientY - last.y) * 2.4
+          last = { x: e.clientX, y: e.clientY }
+        })
       const up = () => this.held.delete(k)
       b.addEventListener('pointerup', up)
       b.addEventListener('pointercancel', up)
@@ -140,7 +164,7 @@ export class Input {
       if (look?.id === e.pointerId) look = null
       if (push?.id === e.pointerId) {
         push = null
-        end()
+        this.stick = { x: 0, y: 0 }
       }
     }
     addEventListener('pointerup', stop)
@@ -149,8 +173,11 @@ export class Input {
 
   read(dt: number): Frame {
     const k = (...c: string[]) => c.some((n) => this.keys.has(n) || this.held.has(n))
-    let x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0) + this.stick.x
-    let y = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) + this.stick.y
+    // Small movements steer gently, so a thumb can hold a lane. Speed is left to the pedals.
+    const sx = this.driving ? Math.sign(this.stick.x) * Math.abs(this.stick.x) ** 1.5 : this.stick.x
+    const sy = this.driving ? 0 : this.stick.y
+    let x = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0) + sx
+    let y = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0) + sy
     let dx = this.dx * 0.0022 * this.sensitivity
     let dy = this.dy * 0.0022 * this.sensitivity
     this.dx = this.dy = 0

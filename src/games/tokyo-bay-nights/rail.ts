@@ -78,6 +78,7 @@ export class Rail {
         const px = x + s * 8.6
         const pz = z - s * 4.6
         b.cyl('#e0b23a', px, 1.6, pz, 0.09, 0.11, 3.2, 6)
+        this.phys.pole(px, 1.6, pz, 0.11, 1.6, 0.11)
         for (const turn of [0.75, -0.75]) {
           const cross = new THREE.BoxGeometry(1.5, 0.2, 0.05).rotateZ(turn)
           b.add(cross, '#f0c23c', px, 3.2, pz)
@@ -207,7 +208,7 @@ export class Rail {
     for (const c of this.cars) c.body.setNextKinematicTranslation({ x: this.x + c.o, y: 2.1, z: TRACK_Z })
     if (this.speed > 1.5)
       for (const h of game.humans) {
-        if (h.hidden || h.dead || h.downFor > 0.5) continue
+        if (h.hidden || h.dead || h.downFor > 0.5 || h.mount) continue
         if (Math.abs(h.pos.z - TRACK_Z) > 1.8 || Math.abs(h.pos.x - this.x) > HALF_TRAIN + 0.4 || h.pos.y > 2.5)
           continue
         h.vel.set(this.dir * this.speed * 0.8, 5, (Math.sign(h.pos.z - TRACK_Z) || 1) * 6)

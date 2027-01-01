@@ -156,7 +156,7 @@ export class Driver {
         this.honk += STEP
         if (this.honk > 1.6) {
           this.honk = -3
-          game.audio.horn(v.pos)
+          game.audio.horn(v.pos, v.spec.mass)
         }
       }
     }
@@ -172,6 +172,7 @@ export class Driver {
       if (
         !h.hidden &&
         !h.dead &&
+        !h.mount &&
         Math.abs(h.pos.y - v.pos.y) < 4 &&
         !(h === game.player.human && game.player.perch === v)
       )

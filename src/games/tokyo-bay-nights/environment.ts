@@ -59,7 +59,7 @@ export class Environment {
   /** A job or photo mode can fix the weather; null leaves it to change by itself. */
   forced: number | null = null
   private falling = false
-  private spell = 170
+  private spell = 420
   private drops: THREE.LineSegments
   private a = new THREE.Color()
   private b = new THREE.Color()
@@ -148,11 +148,11 @@ export class Environment {
   private weather(dt: number) {
     if ((this.spell -= dt) <= 0) {
       this.falling = !this.falling
-      this.spell = this.falling ? 80 + Math.random() * 70 : 160 + Math.random() * 140
+      this.spell = this.falling ? 40 + Math.random() * 35 : 480 + Math.random() * 420
     }
     const want = this.forced ?? (this.falling ? 1 : 0)
     this.rain += clamp(want - this.rain, -dt / 6, dt / 6)
-    this.wet += clamp((this.rain > 0.3 ? 1 : 0) - this.wet, -dt / 35, dt / 10)
+    this.wet += clamp((this.rain > 0.3 ? 1 : 0) - this.wet, -dt / 22, dt / 10)
     uRain.value = this.rain
     uWet.value = this.wet
     this.drops.visible = this.rain > 0.01
