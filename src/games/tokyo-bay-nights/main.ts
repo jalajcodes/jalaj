@@ -239,6 +239,8 @@ async function boot() {
   let hadLock = false
   document.addEventListener('pointerlockchange', () => {
     const on = !!document.pointerLockElement
+    // Granted late, after a menu has opened.
+    if (on && mode !== 'play' && mode !== 'photo') return document.exitPointerLock()
     if (hadLock && !on && mode === 'play') go('pause')
     document.body.classList.toggle('looking', on && mode === 'photo')
     hadLock = on
@@ -247,10 +249,11 @@ async function boot() {
     if (document.hidden && (mode === 'play' || mode === 'photo')) go('pause')
   })
   addEventListener('pagehide', () => game.save())
-  const useTouch = () => {
-    input.touch = true
-    document.body.classList.add('touch')
+  const useTouch = (on = true) => {
+    input.touch = on
+    document.body.classList.toggle('touch', on)
   }
+  addEventListener('pointermove', (e) => e.pointerType === 'mouse' && input.touch && useTouch(false), true)
   addEventListener('pointerdown', (e) => e.pointerType === 'touch' && !input.touch && useTouch(), true)
   if (matchMedia('(hover: none) and (pointer: coarse)').matches) useTouch()
   $('prompt').addEventListener('pointerdown', () => game.offer && input.tap(game.offer))

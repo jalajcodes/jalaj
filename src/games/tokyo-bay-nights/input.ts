@@ -10,6 +10,7 @@ export interface Frame {
   dy: number
 }
 
+const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'])
 const MOVE = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'])
 
 export class Input {
@@ -22,6 +23,9 @@ export class Input {
   private driving = false
   private held = new Set<string>()
   private padWas: boolean[] = []
+  private wheelAt = -1000
+  private notched = false
+  private retry?: ReturnType<typeof setTimeout>
   sensitivity = 1
   enabled = false
   touch = false
@@ -32,6 +36,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (this.enabled && MOVE.has(e.code)) e.preventDefault()
       if (e.repeat) return
+      if (this.enabled && !this.needLock && DRIVE.has(e.code)) this.lock()
       this.keys.add(e.code)
       this.taps.add(e.code)
     })
@@ -53,16 +58,40 @@ export class Input {
       if (e.button === 2) this.mouse[1] = false
     })
     canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-    addEventListener('wheel', (e) => this.enabled && this.taps.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp'), {
-      passive: true,
-    })
+    addEventListener('wheel', (e) => this.wheel(e), { passive: false })
   }
 
-  lock() {
+  /** A mouse wheel changes weapon. Two fingers on a trackpad send the same event, and those turn the camera. */
+  private wheel(e: WheelEvent) {
+    if (!this.enabled || (this.needLock && !document.pointerLockElement)) return
+    // Also keeps a sideways swipe from going back a page.
+    e.preventDefault()
+    if (e.ctrlKey) return
+    // A wheel turns in whole notches of 120. A swipe can pass through that number, so only its first event is judged.
+    if (e.timeStamp - this.wheelAt > 250) {
+      const notch = Math.abs((e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0)
+      this.notched = !e.deltaX && (e.deltaMode !== 0 || (notch > 0 && notch % 120 === 0))
+    }
+    this.wheelAt = e.timeStamp
+    if (this.notched) this.taps.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp')
+    else {
+      this.dx -= e.deltaX
+      this.dy -= e.deltaY
+    }
+  }
+
+  /** Browsers refuse the mouse for about a second after Esc has let go of it, so a refusal is worth a second try. */
+  lock(again = true) {
     if (this.touch || document.pointerLockElement) return
+    clearTimeout(this.retry)
+    const refused = () => {
+      if (again) this.retry = setTimeout(() => this.enabled && !this.needLock && this.lock(false), 1400)
+    }
     try {
-      void (this.canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {})
-    } catch {}
+      void (this.canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(refused)
+    } catch {
+      refused()
+    }
   }
 
   reset() {
