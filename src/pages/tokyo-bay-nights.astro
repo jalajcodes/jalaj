@@ -173,7 +173,7 @@ const TOUCH = [
           東京ベイナイツ
         </p>
         <h1>Tokyo Bay Nights</h1>
-        <p class="lede">
+        <p id="lede" class="lede">
           Mika Arai is a courier with a fast car and a slow payment plan. Take the jobs, take the taxi, or just take the
           coast road.
         </p>
@@ -184,6 +184,9 @@ const TOUCH = [
           <span id="loading">Loading the game</span>
         </div>
         <button id="start">Start the engine</button>
+        <a id="no-race" href="/tokyo-bay-nights/" hidden>
+          Skip the race, explore the city
+        </a>
       </div>
       <dl class="keys">
         {KEYS.map(([k, v]) => (
@@ -548,6 +551,19 @@ const TOUCH = [
   #closemap:hover {
     background: #ffd180;
   }
+  #no-race {
+    display: block;
+    width: fit-content;
+    margin-top: 16px;
+  }
+  @media (max-height: 420px) {
+    #no-race {
+      display: inline-block;
+      margin: 0 0 0 20px;
+    }
+  }
+  #no-race[hidden],
+  [data-mode='loading'] #no-race,
   [data-mode='loading'] #start,
   [data-mode='title'] .load {
     display: none;

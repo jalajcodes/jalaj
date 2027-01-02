@@ -2,11 +2,13 @@ import * as THREE from 'three/webgpu'
 import { pass } from 'three/tsl'
 import { bloom } from 'three/addons/tsl/display/BloomNode.js'
 import { Game, PAINTS, SHOWROOM, UPGRADES } from './game'
+import type { Rival } from './ghost'
 import { Hud } from './hud'
 import { Input } from './input'
-import { Laps } from './laps'
+import { Laps, lapTime } from './laps'
 import { Photo } from './photo'
 import { Todoke } from './todoke'
+import { trackOf } from './tracks'
 import { SPECS } from './vehicle'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -124,10 +126,12 @@ async function boot() {
       $('resume').focus()
     }
   }
+  let rival: Rival | null = null
   const start = () => {
     game.audio.start()
     game.demo = false
     go('play')
+    if (rival && game.missions.race(rival)) return
     game.hud.toast('Tokyo Bay, after dark', 'Follow the amber marker to Kuroda Motors.', 6)
   }
   const drawGarage = () => {
@@ -239,6 +243,8 @@ async function boot() {
     if (d && !e.repeat) todoke.move(d)
   })
   const laps = new Laps(game, store, () => go('play'))
+  const raceId = new URLSearchParams(location.search).get('race')
+  const linked = raceId && /^\d+$/.test(raceId) ? laps.linked(raceId) : null
   game.onRace = () => laps.start()
   // The race still has to pay out in this same step, so the screen waits for it.
   game.onLap = (lap, rival) => {
@@ -440,6 +446,15 @@ async function boot() {
       applyQuality()
     }
   })
+  if (linked) {
+    rival = await linked
+    const lede = $('lede')
+    if (rival) {
+      lede.textContent = `One lap of the ${trackOf(rival.track)!.name} in a ${rival.car}, the car ${rival.name} drove. The see-through car is their lap.`
+      $('start').textContent = `Race ${rival.name}: ${lapTime(rival.time)}`
+      $('no-race').hidden = false
+    } else lede.textContent = 'That lap could not be loaded, but the city is open.'
+  }
   document.body.dataset.mode = 'title'
   $('start').focus()
   if (import.meta.env.DEV) Object.assign(window, { game, renderer, THREE })

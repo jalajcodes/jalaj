@@ -128,13 +128,15 @@ export async function laps(request: Request, db: D1Database, url: URL): Promise<
     return json({ laps: await fastest(db, track.id, since) }, 200, { 'cache-control': 'public, max-age=15' })
   }
 
-  // GET /api/laps/:id/ghost: the recorded path of a lap, to race against
+  // GET /api/laps/:id/ghost: a lap and its recorded path, to race against
   const ghost = url.pathname.match(/^\/api\/laps\/(\d+)\/ghost$/)
   if (ghost && request.method === 'GET') {
     const row = await db
-      .prepare('SELECT tape FROM tokyo_ghosts WHERE lap_id = ?')
+      .prepare(
+        'SELECT l.name, l.time_ms AS time, l.car, l.track, g.tape FROM tokyo_ghosts g JOIN tokyo_laps l ON l.id = g.lap_id WHERE g.lap_id = ?',
+      )
       .bind(Number(ghost[1]))
-      .first<{ tape: string }>()
+      .first<{ name: string; time: number; car: string; track: string; tape: string }>()
     return row ? json(row, 200, { 'cache-control': 'public, max-age=3600' }) : fail(404, 'That lap was not recorded.')
   }
 

@@ -118,6 +118,19 @@ export class Laps {
     return gap < 0 ? `You beat ${rival.name} by ${(-gap).toFixed(2)} s.` : `${gap.toFixed(2)} s behind ${rival.name}.`
   }
 
+  /** A posted lap to race, from a link to the game. Null when it cannot be had. */
+  async linked(id: string): Promise<Rival | null> {
+    try {
+      // Browsers may still hold an older answer that is only the recording.
+      const r = await fetch(`/api/laps/${id}/ghost`, { cache: 'no-cache', signal: AbortSignal.timeout(6000) })
+      if (!r.ok) return null
+      const lap = (await r.json()) as Rival
+      return trackOf(lap.track) && lap.name ? { ...lap, time: lap.time / 1000 } : null
+    } catch {
+      return null
+    }
+  }
+
   /** Fetches the recording when it is someone else's, then starts the race. */
   private async race(rival: Omit<Rival, 'tape'> & { tape?: string; id?: number }) {
     const { missions } = this.game

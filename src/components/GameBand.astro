@@ -37,8 +37,11 @@ import '@fontsource/dela-gothic-one/latin-400.css'
       </a>
       <p class="text-sm">No download. Works on your phone.</p>
     </div>
-    <p class="mt-6 min-h-6 text-sm">
-      <a id="game-record" href="/leaderboard?game=tokyo" class="sweep" hidden></a>
+    <p class="mt-6 min-h-6 pr-14 text-sm">
+      <span id="game-record" hidden>
+        <a href="/leaderboard?game=tokyo" class="sweep"></a>
+        <a class="sweep ml-2 font-bold text-brand">Beat it →</a>
+      </span>
     </p>
   </div>
 
@@ -54,7 +57,7 @@ import '@fontsource/dela-gothic-one/latin-400.css'
   const band = document.getElementById('game')!
   const clip = document.getElementById('game-clip') as HTMLVideoElement
   const pause = document.getElementById('game-pause') as HTMLButtonElement
-  const record = document.getElementById('game-record') as HTMLAnchorElement
+  const record = document.getElementById('game-record')!
 
   const lapTime = (ms: number) => {
     const c = Math.round(ms / 10)
@@ -65,7 +68,9 @@ import '@fontsource/dela-gothic-one/latin-400.css'
       const r = await fetch('/api/laps')
       const [lap] = r.ok ? (await r.json()).laps : []
       if (!lap) return
-      record.textContent = `Bay Loop record: ${lapTime(lap.time)} by ${lap.name}. Beat it →`
+      const [board, race] = record.querySelectorAll('a')
+      board.textContent = `Bay Loop record: ${lapTime(lap.time)} by ${lap.name}`
+      race.href = lap.ghost ? `/tokyo-bay-nights/?race=${lap.id}` : '/tokyo-bay-nights/'
       record.hidden = false
     } catch {}
   }

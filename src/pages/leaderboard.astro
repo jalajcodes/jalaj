@@ -38,8 +38,8 @@ import { TRACKS } from '../games/tokyo-bay-nights/tracks'
     <a href="/tokyo-bay-nights/" class="sweep text-brand">
       Tokyo Bay Nights
     </a>{' '}
-    to a start line, finish a lap of any of the three tracks and post your time. Each name shows its fastest lap, and
-    you can race a replay of it from Lap times in the game.
+    to a start line, finish a lap of any of the three tracks and post your time. Each name shows its fastest lap. Press
+    Race to drive against a replay of it, in the same car.
   </p>
   <div data-about="tokyo" role="group" aria-label="Track" class="mt-6 flex flex-wrap gap-2 font-mono text-sm" hidden>
     {TRACKS.map(({ id, name }, i) => (
@@ -120,7 +120,7 @@ import { TRACKS } from '../games/tokyo-bay-nights/tracks'
     const c = Math.round(ms / 10)
     return `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`
   }
-  type Row = { name: string; at: number; value: string; note?: string }
+  type Row = { name: string; at: number; value: string; note?: string; race?: string }
   const best = Number(remembered('jj-asteroids-best')) || 0
   const GAMES = {
     shoot: {
@@ -140,10 +140,11 @@ import { TRACKS } from '../games/tokyo-bay-nights/tracks'
       best: '',
       empty: ['No lap times yet. Be the first.', 'Nobody has posted a lap this week yet.'],
       rows: (d: any): Row[] =>
-        d.laps.map((l: { name: string; time: number; car: string; at: number }) => ({
+        d.laps.map((l: { id: number; name: string; time: number; car: string; at: number; ghost: number }) => ({
           ...l,
           value: lapTime(l.time),
           note: l.car,
+          race: l.ghost ? `/tokyo-bay-nights/?race=${l.id}` : undefined,
         })),
     },
   }
@@ -186,7 +187,7 @@ import { TRACKS } from '../games/tokyo-bay-nights/tracks'
         const mine = !!me && s.name.toLowerCase() === me
         const row = el(
           'li',
-          `grid grid-cols-[2.5rem_1fr_auto] items-baseline gap-3 px-1 py-3 font-mono ${mine ? 'bg-brand/10' : ''}`,
+          `grid ${game === 'tokyo' ? 'grid-cols-[2.5rem_1fr_auto_3.5rem]' : 'grid-cols-[2.5rem_1fr_auto]'} items-baseline gap-3 px-1 py-3 font-mono ${mine ? 'bg-brand/10' : ''}`,
         )
         row.append(el('span', i < 3 ? 'text-lg' : 'text-muted', MEDALS[i] ?? String(i + 1)))
         const who = el('span', 'min-w-0 truncate')
@@ -194,6 +195,12 @@ import { TRACKS } from '../games/tokyo-bay-nights/tracks'
         if (mine) who.append(el('span', 'ml-2 text-xs text-brand', 'you'))
         who.append(el('span', 'ml-3 text-xs text-muted', s.note ? `${s.note}, ${ago(s.at)}` : ago(s.at)))
         row.append(who, el('span', 'text-lg font-semibold text-brand', s.value))
+        if (s.race) {
+          const race = el('a', 'sweep justify-self-end text-sm', 'Race') as HTMLAnchorElement
+          race.href = s.race
+          race.setAttribute('aria-label', `Race the lap of ${s.name}, ${s.value}`)
+          row.append(race)
+        }
         list.append(row)
       })
       root.append(list)
