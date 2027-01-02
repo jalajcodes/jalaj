@@ -66,7 +66,7 @@ If you have already played the game in this session, the hint does not appear. N
 
 ## Sound effects
 
-Sound is on by default. A toggle in the footer lets you turn it off, and the choice is remembered in localStorage. The sounds are:
+Sound is off by default. A button in the header turns it on, and the choice is remembered in localStorage. The sounds are:
 
 - **Theme switch:** a soft click.
 - **Game sounds:** laser, explosion, thrust, game-over jingle, all synthesised.

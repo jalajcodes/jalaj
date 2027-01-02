@@ -22,7 +22,7 @@ const path = Astro.url.pathname
     </a>
     <nav
       aria-label="Main"
-      class="flex items-center gap-3 text-[13px] max-[419px]:gap-2.5 max-[419px]:text-xs max-[339px]:gap-1.5 min-[420px]:gap-4 sm:gap-5 sm:text-sm lg:gap-7"
+      class="flex items-center gap-3 text-[13px] max-[419px]:gap-2.5 max-[419px]:text-xs max-[379px]:gap-[7px] max-[339px]:gap-1.5 min-[420px]:gap-4 sm:gap-5 sm:text-sm lg:gap-7"
     >
       {NAV.map((n) => (
         <a
@@ -30,7 +30,7 @@ const path = Astro.url.pathname
           data-scramble
           class:list={[
             'sweep font-mono whitespace-nowrap',
-            n.label === 'About' && 'max-[379px]:hidden',
+            n.label === 'About' && 'max-[489px]:hidden',
             path.startsWith(n.href) ? 'text-fg [background-size:100%_2px]' : 'text-muted hover:text-fg',
           ]}
           aria-current={path.startsWith(n.href) ? 'page' : undefined}
@@ -57,6 +57,28 @@ const path = Astro.url.pathname
           <path d="m20 20-3.5-3.5" />
         </svg>
       </a>
+      <button
+        id="sfx-toggle"
+        type="button"
+        aria-label="Site sounds"
+        aria-pressed="false"
+        title="Sounds: off"
+        class="group cursor-pointer text-muted transition-colors hover:text-brand aria-pressed:text-brand max-[359px]:hidden"
+      >
+        <svg
+          viewBox="0 0 24 24"
+          class="size-5"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        >
+          <path d="M11 5 6 9H2v6h4l5 4z" />
+          <path class="hidden group-aria-pressed:block" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+          <path class="group-aria-pressed:hidden" d="m16 9.5 5 5M21 9.5l-5 5" />
+        </svg>
+      </button>
       <button
         id="theme-toggle"
         type="button"

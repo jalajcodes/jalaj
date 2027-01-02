@@ -1,10 +1,10 @@
-// Site sounds, on by default: a soft tick on links and buttons, a chime on the theme switch. The footer toggle turns it off,
-// and the choice is remembered. Browsers only allow audio after a first click or key press, so it stays quiet until then. Everything is synthesised with the Web Audio API (no audio files).
+// Site sounds, off by default: a soft tick on links and buttons, a chime on the theme switch. The header button turns them
+// on, and the choice is remembered. Browsers only allow audio after a first click or key press, so it stays quiet until then. Everything is synthesised with the Web Audio API (no audio files).
 const KEY = 'jj-sfx'
 const btn = document.getElementById('sfx-toggle')
-let on = true
+let on = false
 try {
-  on = localStorage.getItem(KEY) !== '0' // on unless the visitor turned it off
+  on = localStorage.getItem(KEY) === '1'
 } catch {}
 
 let ctx: AudioContext | null = null
@@ -29,8 +29,8 @@ const tone = (freq: number, ms: number, vol = 0.05, type: OscillatorType = 'sine
 
 const paint = () => {
   if (!btn) return
-  btn.textContent = on ? 'Sounds: on' : 'Sounds: off'
   btn.setAttribute('aria-pressed', String(on))
+  btn.title = on ? 'Sounds: on' : 'Sounds: off'
 }
 paint()
 btn?.addEventListener('click', () => {
