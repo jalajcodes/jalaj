@@ -934,7 +934,9 @@ export class Missions {
     if (place === 1) g.wins[course.id] = wins + 1
     g.hud.banner(
       place === 1 ? 'You won' : `Place ${place}`,
-      ['', 'The next grid will be quicker.', 'So close.', 'On the board, at least.', 'Bring a faster car.'][place],
+      ['', 'Your rivals will be faster next time.', 'So close.', 'On the board, at least.', 'Bring a faster car.'][
+        place
+      ],
       place === 1,
     )
     if (won) g.earn(won, course.name)
