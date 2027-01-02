@@ -938,7 +938,7 @@ export class Game {
         if (d)
           do p.weapon = (p.weapon + d + WEAPONS.length) % WEAPONS.length
           while (p.weapon && !p.ammo[p.weapon])
-        this.shops()
+        if (!this.missions.offering) this.shops()
         this.missions.input()
         if (!this.farePrompt && !p.car && !p.move && !this.missions.prompt) {
           const near = this.vehicles.find(

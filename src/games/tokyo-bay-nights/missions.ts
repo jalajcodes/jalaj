@@ -12,10 +12,12 @@ import type { Runner } from './highway'
 import { STOPS, TRACK_Z } from './rail'
 import { GAP, MAX_SECONDS, pack } from './tape'
 import { Driver } from './traffic'
-import { SPECS, type Vehicle } from './vehicle'
+import { SPECS, type Spec, type Vehicle } from './vehicle'
 
 type Script = Generator<void, void, void>
 class Failed extends Error {}
+/** Seconds that a race which ended early can be run again with one press. */
+const RETRY = 15
 /** Seconds allowed for each timed job. */
 const TIME = { noodles: 115, lap: 150, toll: 190, tail: 55, slide: 120, vans: 330 }
 export interface Target {
@@ -38,6 +40,10 @@ export class Missions {
   rival: Rival | null = null
   /** The track being raced on, from the countdown to the finish. */
   course: Course | null = null
+  /** The car in the current race, and whether it is the player's own. */
+  private entry: { spec: Spec; own: boolean } | null = null
+  /** A race that ended early and can be run again. */
+  private again: { course: Course; rival: Rival | null; spec: Spec; own: boolean; left: number } | null = null
   private script: Script | null = null
   private fighters: Fighter[] = []
   private cars: Vehicle[] = []
@@ -220,6 +226,42 @@ export class Missions {
     return true
   }
 
+  /** True while E means another go at a race, and not whatever is nearby. */
+  get offering() {
+    return !!this.again && this.free && !this.game.rooms.inside
+  }
+
+  /** Runs the last race again, in the same kind of car with its damage repaired. */
+  private retry() {
+    const g = this.game
+    const p = g.player
+    const { course, rival, spec, own } = this.again!
+    this.again = null
+    const S = course.path.at(course.start, -4.1)
+    if (rival && !g.ghost.load(rival, course.path)) return
+    p.halt()
+    const old = p.car
+    if (old) {
+      // Getting out of a car that is still rolling would hurt.
+      old.vel.set(0, 0, 0)
+      p.exit()
+      if (old !== g.mine) g.removeVehicle(old)
+    }
+    p.human.downFor = 0
+    this.clearLine(S.x, S.z)
+    const v = own ? g.deliver(S.x, S.z, S.yaw) : g.addVehicle(spec, S.x, 0, S.z, S.yaw)
+    p.enter(v)
+    v.place(S.x, S.y + 0.08, S.z, S.yaw)
+    p.pos.copy(v.pos)
+    this.rival = rival
+    this.fare = true
+    this.begin(
+      rival ? 'Shadow race' : course.name,
+      rival ? `Beat ${rival.name}: ${lapTime(rival.time)}.` : 'Same grid, another go.',
+      rival ? this.lapOf(course, [], () => {}) : this.street(course),
+    )
+  }
+
   private clearLine(x: number, z: number) {
     const g = this.game
     for (const v of [...g.vehicles]) {
@@ -252,15 +294,26 @@ export class Missions {
         if (this.script.next().done) this.finish()
       } catch (e) {
         if (!(e instanceof Failed)) throw e
-        g.hud.banner('Job failed', e.message, false)
+        const { course, rival, entry } = this
+        const race = this.fare && course && entry
+        g.hud.banner(race ? 'Race over' : 'Job failed', e.message, false)
         g.audio.chime(false)
         this.reset()
+        if (race) this.again = { course, rival, ...entry, left: RETRY }
       }
       this.accept = false
       return
     }
 
     this.targets = []
+    if (this.again && this.offering) {
+      this.objective = ''
+      this.prompt = '<b>E</b> Try again'
+      if (this.accept) this.retry()
+      else if ((this.again.left -= STEP) <= 0) this.again = null
+      this.accept = false
+      return
+    }
     const m = this.list[this.index]
     this.objective = ''
     if (m && !g.police.level) {
@@ -319,6 +372,7 @@ export class Missions {
 
   private begin(title: string, brief: string, s: Script) {
     this.title = title
+    this.again = null
     this.failure = ''
     this.script = s
     this.game.hud.banner(title, brief, true)
@@ -371,7 +425,7 @@ export class Missions {
       this.game.highway.runners.push(r)
     }
     this.rivals = []
-    this.rival = this.course = null
+    this.rival = this.course = this.entry = null
     this.game.courses.close(null)
     this.game.ghost.hide()
   }
@@ -750,6 +804,7 @@ export class Missions {
       g.courses.close(course.id)
     }
     const mine = p.car!
+    this.entry = { spec: mine.spec, own: mine === g.mine }
     const spot = loop.at(start, -4.1)
     mine.place(spot.x, spot.y + 0.08, spot.z, spot.yaw)
     p.camYaw = spot.yaw
