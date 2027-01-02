@@ -1,0 +1,189 @@
+---
+import '@fontsource/dela-gothic-one/latin-400.css'
+---
+
+<section id="game" aria-labelledby="game-title" class="band relative isolate overflow-hidden">
+  <img
+    src="/tokyo-bay-nights-still.webp"
+    alt=""
+    width="1280"
+    height="720"
+    class="footage absolute inset-0 -z-20 size-full object-cover object-[72%_50%]"
+  />
+  <video
+    id="game-clip"
+    muted
+    loop
+    playsinline
+    preload="none"
+    aria-hidden="true"
+    tabindex="-1"
+    data-src="/tokyo-bay-nights.mp4"
+    data-small="/tokyo-bay-nights-small.mp4"
+    class="footage absolute inset-0 -z-20 size-full object-cover object-[72%_50%] opacity-0 transition-opacity duration-700 max-md:object-center"
+  ></video>
+  <div class="shade absolute inset-0 -z-10" aria-hidden="true"></div>
+
+  <div class="wrap flex min-h-[34rem] w-full flex-col justify-end py-10 max-md:pt-[calc(min(100vw,26rem)-3.5rem)] sm:py-14 md:h-[min(82svh,46rem)]">
+    <h2 id="game-title" class="title">
+      Tokyo Bay Nights
+    </h2>
+    <p class="mt-7 max-w-lg text-lg leading-relaxed">
+      I built an open-world driving game that runs in your browser. Race, run from the police, or take a boat out.
+    </p>
+    <div class="mt-7 flex flex-wrap items-center gap-x-6 gap-y-4">
+      <a href="/tokyo-bay-nights/" class="play">
+        Play now
+      </a>
+      <p class="text-sm">No download. Works on your phone.</p>
+    </div>
+    <p class="mt-6 min-h-6 text-sm">
+      <a id="game-record" href="/leaderboard?game=tokyo" class="sweep" hidden></a>
+    </p>
+  </div>
+
+  <button id="game-pause" type="button" aria-label="Pause the clip" class="pause" hidden>
+    <svg viewBox="0 0 24 24" class="size-4" fill="currentColor" aria-hidden="true">
+      <path class="on" d="M6 5h4v14H6zM14 5h4v14h-4z"></path>
+      <path class="off" d="M7 4l13 8-13 8z"></path>
+    </svg>
+  </button>
+</section>
+
+<script>
+  const band = document.getElementById('game')!
+  const clip = document.getElementById('game-clip') as HTMLVideoElement
+  const pause = document.getElementById('game-pause') as HTMLButtonElement
+  const record = document.getElementById('game-record') as HTMLAnchorElement
+
+  const lapTime = (ms: number) => {
+    const c = Math.round(ms / 10)
+    return `${Math.floor(c / 6000)}:${((c % 6000) / 100).toFixed(2).padStart(5, '0')}`
+  }
+  const showRecord = async () => {
+    try {
+      const r = await fetch('/api/laps')
+      const [lap] = r.ok ? (await r.json()).laps : []
+      if (!lap) return
+      record.textContent = `Bay Loop record: ${lapTime(lap.time)} by ${lap.name}. Beat it →`
+      record.hidden = false
+    } catch {}
+  }
+
+  const still =
+    matchMedia('(prefers-reduced-motion: reduce)').matches ||
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
+  let stopped = false
+  let visible = false
+  let loading: Promise<void> | undefined
+  // Safari only streams video from servers that answer range requests, which Workers static assets do not, so the
+  // whole file is fetched first.
+  const load = async () => {
+    const r = await fetch((matchMedia('(max-width: 767px)').matches ? clip.dataset.small : clip.dataset.src)!)
+    if (!r.ok) throw new Error('unavailable')
+    clip.src = URL.createObjectURL(await r.blob())
+  }
+  const play = async () => {
+    try {
+      await (loading ??= load())
+      if (visible && !stopped) await clip.play()
+    } catch {}
+  }
+  const label = () => {
+    pause.classList.toggle('stopped', stopped)
+    pause.setAttribute('aria-label', stopped ? 'Play the clip' : 'Pause the clip')
+  }
+  clip.addEventListener('playing', () => {
+    clip.classList.remove('opacity-0')
+    pause.hidden = false
+  })
+  pause.addEventListener('click', () => {
+    stopped = !stopped
+    if (stopped) clip.pause()
+    else void play()
+    label()
+  })
+
+  let asked = false
+  new IntersectionObserver(
+    ([e]) => {
+      visible = e.isIntersecting
+      if (visible && !asked) {
+        asked = true
+        void showRecord()
+      }
+      if (still || stopped) return
+      if (visible) void play()
+      else clip.pause()
+    },
+    { rootMargin: '150px 0px' },
+  ).observe(band)
+</script>
+
+<style>
+  /* Night in both themes, in the game's own colours. */
+  .band {
+    --brand: #ffc65a;
+    color: #fff6dc;
+    background: #0d1c22;
+  }
+  .shade {
+    background:
+      linear-gradient(90deg, rgb(9 20 26 / 0.86), rgb(9 20 26 / 0.5) 42%, transparent 72%),
+      linear-gradient(0deg, rgb(9 20 26 / 0.7), transparent 55%);
+  }
+  .title {
+    max-width: 8em;
+    font-family: 'Dela Gothic One', sans-serif;
+    font-size: clamp(2.9rem, 8vw, 6.5rem);
+    line-height: 0.98;
+  }
+  .play {
+    padding: 0.95rem 2.1rem;
+    border-radius: 0.3rem;
+    background: #d9502e;
+    color: #fff;
+    font-size: 1.15rem;
+    font-weight: 700;
+    transition: background-color 200ms;
+  }
+  .play:hover {
+    background: #b93f20;
+  }
+  .pause {
+    position: absolute;
+    right: 1rem;
+    bottom: 1rem;
+    display: grid;
+    width: 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    border-radius: 999px;
+    background: rgb(9 20 26 / 0.7);
+    cursor: pointer;
+  }
+  .pause[hidden] {
+    display: none;
+  }
+  .pause .off,
+  .pause.stopped .on {
+    display: none;
+  }
+  .pause.stopped .off {
+    display: inline;
+  }
+  @media (max-width: 767px) {
+    .footage,
+    .shade {
+      height: min(100vw, 26rem);
+    }
+    .shade {
+      background: linear-gradient(0deg, #0d1c22, transparent 40%);
+    }
+  }
+  @media print {
+    .band {
+      display: none;
+    }
+  }
+</style>

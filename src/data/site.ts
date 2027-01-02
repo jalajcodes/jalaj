@@ -7,6 +7,7 @@ export const SITE = {
 }
 
 export const NAV = [
+  { href: '/tokyo-bay-nights/', label: 'Play' },
   { href: '/projects', label: 'Projects' },
   { href: '/blog', label: 'Writing' },
   { href: '/#about', label: 'About' },

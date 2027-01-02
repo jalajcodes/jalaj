@@ -30,6 +30,7 @@ const path = Astro.url.pathname
           data-scramble
           class:list={[
             'sweep font-mono whitespace-nowrap',
+            n.label === 'About' && 'max-[379px]:hidden',
             path.startsWith(n.href) ? 'text-fg [background-size:100%_2px]' : 'text-muted hover:text-fg',
           ]}
           aria-current={path.startsWith(n.href) ? 'page' : undefined}
